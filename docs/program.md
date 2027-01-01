@@ -54,6 +54,8 @@ void program(void) {
   computations. It samples the clock and services the watchdog and switch.
   The watchdog may require much shorter gaps. Its actual timeout is unknown.
   `mini_off()` returns the raw switch state.
+  Only `mini_poll()` and `mini_delay()` act on the switch. A program that feeds
+  with `mini_watchdog()` alone cannot be switched off without pulling the battery.
 - `mini_update()`, `mini_fault()` and a failed `MINI_ASSERT` abandon the program. Any writable state
   needed after power loss must be handled outside this base. There is no settings, RF or audio API.
 

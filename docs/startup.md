@@ -40,6 +40,8 @@ All end addresses here are exclusive.
 
 The linker leaves at least 1 KiB free in the prefix and checks the driver, scratch, stack
 reservation and slot boundaries. Only the program object may supply initialised data.
+With the pinned toolchain `plain` uses 10,608 bytes of the 12,288 and `mm9pdy`
+11,176. The branded build can grow by only 88 bytes before the linker refuses.
 The recovery path runs before the launch code copies it. The ROM exit can reuse the artwork
 memory for its stacks after the last draw. There is no memory isolation. A program with arbitrary MMIO access can damage the device. Recovery assumes an
 intact prefix and factory boot path. Stack use beyond the reservation is not caught in hardware.

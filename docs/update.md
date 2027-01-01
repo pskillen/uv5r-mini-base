@@ -11,7 +11,8 @@ Hold PTT-A and `=` at power-on or call `mini_update()`. The [UPDATE screen](art.
 shows WAITING FOR CABLE, RECEIVING, STARTING INSTALLER, FAILED / TRY AGAIN, NO FLASH / TRY AGAIN or the
 settings warning below. Keep power connected throughout the hand-off and installation.
 The display is optional. The code polls UART1 with interrupts off. It starts at 9600,
-answers command 6 with empty command 1, and accepts command 1 for 9600 or 115200. A changed rate
+answers command 6 with empty command 1, and accepts command 1 for 9600 or 115200. The ping reply is empty,
+so a sender cannot tell which receiver answered. Read the screen before sending a file. A changed rate
 gets an echo at the new rate after 300 ms. The radio services the watchdog and display
 during this interval, then discards any switch noise and arms reception again. The same rate starts reads immediately.
 
@@ -205,7 +206,9 @@ Pass `--theme plain` or `--theme mm9pdy` to require a specific theme. Without a
 selector either recorded digest can match. Once a digest is recorded, an unmatched
 prefix requires `--allow-prefix-change` on both pack and check, including the first
 test of a second theme. This flag leaves the prefix marked unproven and does not
-relax any image, loader or write-range check. The offline private chain also tests
+relax any image, loader or write-range check. The prefix holds startup,
+drivers, receiver and artwork, so a change to any of them or to the toolchain
+can mean a new radio trial. The offline private chain also tests
 stock as a target, so it checks image integrity separately from the base prefix.
 
 ## Private inputs
@@ -253,3 +256,5 @@ calculated tails. Three further runs target stock from a torn live bank, an eras
 copy, including the refusal and held-key retry. Each requires the correct copy after the
 complete rewrite and an unchanged bank area. The stock and L2 write lists stay fixed.
 Local tests use synthetic inputs and a stand-in for the factory and L2 stages.
+On 31 December 2026 the private chain passed with the real stock dump, first
+stage and L2 loader on both flash wirings. That is still an emulator result.

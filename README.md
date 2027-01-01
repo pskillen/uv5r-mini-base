@@ -41,7 +41,8 @@ to make an installable update. Releases contain [source only](docs/releasing.md)
 From the repository root, run `make` and `make sizes`. The demo draws mountains
 and shows the current key and frame count. Outputs are `build/app.elf`,
 `build/app.map` and `build/app.bin`. Run `make THEME=mm9pdy` for the alternate
-[artwork](docs/art.md). Pass the same theme to each Make invocation. That design
+[artwork](docs/art.md). Pass the same theme to each Make invocation. The themes
+share `build/`, so use separate checkouts to test both at once. That design
 shows the owner's callsign. Please use `plain` or your own design for your builds.
 
 The tests use two GPL-3.0 emulators by path. Neither is bundled.

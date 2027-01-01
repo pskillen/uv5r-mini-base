@@ -47,7 +47,9 @@ shared clock deadlines. A stalled SPI1 transfer can replay one window over GPIO.
 panel failure turns off the light so that a stale picture cannot give misleading instructions.
 
 A new request records the desired state and the number of accepted columns. The current
-pass always finishes, even if the host was already pinging at reset. The first complete
+pass always finishes, even if the host was already pinging at reset. Restarting
+the pass on each progress update could leave a slow panel dark for a whole
+download. The first complete
 pass lights the screen. Subsequent passes replace only the status strip. The renderer
 fills the bare track in small increments after the pass, catching up to the latest count.
 A slow screen can skip intermediate counts. It never credits a rejected block.
