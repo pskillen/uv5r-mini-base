@@ -10,6 +10,7 @@ CC := $(PI32V2_LLVM)/clang
 LD := $(PI32V2_LLVM)/ld.lld
 COPY := $(PI32V2_LLVM)/llvm-objcopy
 FLAGS := --target=pi32v2 -mcpu=r3 -Oz -ffreestanding -fno-pic -fno-jump-tables -Wall -Wextra -Werror -Iinclude -Isrc
+LINK_FLAGS := -O0 --threads=1 --orphan-handling=error
 PROGRAM ?= demo/main.c
 export THEME ?= plain
 # Fail once, before starting parallel builds or test runners.
@@ -44,7 +45,7 @@ build/app.program.o: $(PROGRAM) include/mini.h demo/font.h FORCE | build
 build/%.program.o: tests/%.c include/mini.h | build
 	$(CC) $(FLAGS) -c $< -o $@
 build/%.elf: $(BASE) build/%.program.o src/mini.ld FORCE
-	$(LD) -O0 --threads=1 -T src/mini.ld -Map=$(@:.elf=.map) $(filter %.o,$^) -o $@
+	$(LD) $(LINK_FLAGS) -T src/mini.ld -Map=$(@:.elf=.map) $(filter %.o,$^) -o $@
 build/%.bin: build/%.elf
 	$(COPY) -O binary $< $@
 .PRECIOUS: build/%.elf
@@ -66,7 +67,7 @@ test-retry:
 build/synthetic.o: src/hash.c src/internal.h | build
 	$(CC) $(FLAGS) -DSYNTHETIC_LOADER -c $< -o $@
 build/synthetic.elf: $(filter-out build/hash.o,$(BASE)) build/synthetic.o build/app.program.o src/mini.ld
-	$(LD) -O0 --threads=1 -T src/mini.ld -Map=$(@:.elf=.map) $(filter %.o,$^) -o $@
+	$(LD) $(LINK_FLAGS) -T src/mini.ld -Map=$(@:.elf=.map) $(filter %.o,$^) -o $@
 test-9600: build/app.bin build/synthetic.bin
 	python3 tests/update.py Slow.at_stock_rate
 
@@ -85,13 +86,13 @@ build/test-trial.elf: TRIAL_ENTRY = direct
 build/trial.elf build/test-trial.elf: $(TRIAL_OBJECTS) build/trial.program.o src/mini.ld FORCE
 	@test -n "$(TRIAL_BASE)" -a -n "$(TRIAL_SIZE)" || { echo "Set TRIAL_BASE and TRIAL_SIZE"; exit 1; }
 	@case "$(TRIAL_ENTRY)" in direct|chord) ;; *) echo "Use TRIAL_ENTRY=direct or chord"; exit 1;; esac
-	$(LD) -O0 --threads=1 --defsym=trial_base=$(TRIAL_BASE) --defsym=trial_size=$(TRIAL_SIZE) \
+	$(LD) $(LINK_FLAGS) --defsym=trial_base=$(TRIAL_BASE) --defsym=trial_size=$(TRIAL_SIZE) \
 	    $(if $(filter direct,$(TRIAL_ENTRY)),--defsym=trial_direct=1) -T src/mini.ld \
 	    -Map=$(@:.elf=.map) $(filter %.o,$^) -o $@
 
 .PHONY: test-hardware test-vm
 build/trial-synthetic.elf: $(filter-out build/hash.o,$(TRIAL_OBJECTS)) build/synthetic.o build/trial.program.o src/mini.ld FORCE
-	$(LD) -O0 --threads=1 --defsym=trial_base=0x1e40100 --defsym=trial_size=0x10000 \
+	$(LD) $(LINK_FLAGS) --defsym=trial_base=0x1e40100 --defsym=trial_size=0x10000 \
 	    -T src/mini.ld $(filter %.o,$^) -o $@
 test-hardware: build/app.bin build/synthetic.bin build/test-trial.bin build/trial-synthetic.bin
 	python3 tests/hardware.py Hardware Trial
@@ -107,7 +108,7 @@ test-invalid:
 
 # Each theme gets a separate test binary. The only test substitution is the loader pin.
 build/screen-%.elf: $(filter-out build/hash.o,$(CORE)) build/synthetic.o build/art-%.o build/app.program.o src/mini.ld
-	$(LD) -O0 --threads=1 -T src/mini.ld -Map=$(@:.elf=.map) $(filter %.o,$^) -o $@
+	$(LD) $(LINK_FLAGS) -T src/mini.ld -Map=$(@:.elf=.map) $(filter %.o,$^) -o $@
 .PHONY: test-art test-plain gallery
 .PHONY: test-branded-gpio test-plain-gpio test-branded-spi test-plain-spi
 test-art: test-branded-gpio test-branded-spi
@@ -150,13 +151,23 @@ test-crc: build/app.bin build/synthetic.bin
 	python3 tests/guards.py Guards.test_inner_crc
 test-link: build/app.bin
 	@echo 'int forbidden = 1;' | $(CC) $(FLAGS) -x c -c - -o build/forbidden.o
-	@if $(LD) -O0 --threads=1 -T src/mini.ld $(BASE) build/app.program.o build/forbidden.o -o build/forbidden.elf 2>build/forbidden.log; then exit 1; fi
+	@if $(LD) $(LINK_FLAGS) -T src/mini.ld $(BASE) build/app.program.o build/forbidden.o -o build/forbidden.elf 2>build/forbidden.log; then exit 1; fi
 	@grep -q 'initialised data in recovery' build/forbidden.log && echo 'PASS linker rejected initialised recovery data'
 .PHONY: mutants-art test-art-guards test-stage-power
+# Compile real program objects and require the diagnostic for that section.
+define reject_section
+	@echo '$(1)' | $(CC) $(FLAGS) -x c -c - -o build/forbidden.program.o
+	@if $(LD) $(LINK_FLAGS) -T src/mini.ld $(BASE) build/forbidden.program.o -o build/forbidden.elf 2>build/forbidden.log; then exit 1; fi
+	@grep -Fq '($(2)) is being placed' build/forbidden.log || { cat build/forbidden.log; exit 1; }
+	@echo 'PASS linker rejected $(2)'
+endef
 test: test-art-guards test-stage-power
 test-art-guards test-stage-power: build/app.bin build/synthetic.bin
 test-art-guards:
 	python3 tests/guards.py Guards.test_decoder_bounds Guards.test_stamp_bounds Guards.test_panel_failure Guards.test_redraw \
+	$(call reject_section,void program(void) {} __attribute__((constructor)) void init(void) { static volatile int x; x++; },.init_array)
+	$(call reject_section,void program(void) {} __attribute__((section(".custom_rw"))) int value = 1;,.custom_rw)
+	$(call reject_section,void program(void) {} __attribute__((section(".custom_ro"))) const int table[] = {1};,.custom_ro)
 	    Guards.test_reset_waits Guards.test_rejected_progress
 test-stage-power:
 	python3 tests/guards.py Guards.test_stage_power
@@ -195,7 +206,7 @@ build/slow-lcd.o: src/lcd.c src/internal.h include/mini.h | build
 	sed '/unsigned mask=128/a\        for (volatile unsigned pause=0; pause<6; pause++) {}' $< >build/slow-lcd.c
 	$(CC) $(FLAGS) -c build/slow-lcd.c -o $@
 build/screen-slow.elf: $(filter-out build/hash.o build/lcd.o,$(CORE)) build/slow-lcd.o build/synthetic.o build/art-mm9pdy.o build/app.program.o src/mini.ld
-	$(LD) -O0 --threads=1 -T src/mini.ld -Map=build/screen-slow.map $(filter %.o,$^) -o $@
+	$(LD) $(LINK_FLAGS) -T src/mini.ld -Map=build/screen-slow.map $(filter %.o,$^) -o $@
 .PHONY: test-slow-panel
 test-art: test-slow-panel test-art-guards
 test-slow-panel: build/app.bin build/screen-slow.bin

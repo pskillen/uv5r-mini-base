@@ -175,7 +175,7 @@ def main(part, compiler, linker, copy, flags, *objects):
             extra=["-Ibuild",f'-DART_HEADER="{Path(original).stem}.h"']
         subprocess.run([compiler,*shlex.split(flags),*extra,"-c",path,"-o",obj],check=True)
         inputs=[obj if Path(x).name==original else x for x in objects]
-        subprocess.run([linker,"-O0","--threads=1",*placement,"-T","src/mini.ld","-Map="+str(out/(target+".map")),
+        subprocess.run([linker,"-O0","--threads=1","--orphan-handling=error",*placement,"-T","src/mini.ld","-Map="+str(out/(target+".map")),
                         *inputs,"-o",out/(target+".elf")],check=True)
         subprocess.run([copy,"-O","binary",out/(target+".elf"),out/(target+".bin")],check=True)
         if not probe(out,test,trial):

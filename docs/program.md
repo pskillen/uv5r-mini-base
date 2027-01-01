@@ -4,7 +4,17 @@ Implement `void program(void)` in one C translation unit. Build with
 `make PROGRAM=path/to/my_program.c`. Use the default demo for `make test-public` and for
 `make test`, which needs the [private scripts](update.md#private-inputs). There is no OS,
 allocator, C library or background polling. The small memory helpers cover compiler-generated copies
-and clears. The map file shows where the program and its initialised data landed.
+and clears. Calls to `memcmp` and `memmove` fail to link. So does 64-bit
+division that needs a runtime helper. Use ordinary functions and data.
+Do not use constructors or custom sections. The linker rejects constructor
+tables and sections the script does not list. Check `build/app.map` for placement.
+
+The program starts after the fixed [recovery prefix](startup.md#startup-and-memory).
+The `mm9pdy` base has only **88 bytes** left before the linker's 1 KiB reserve.
+Base functions used only by the program, such as `mini_name`, can use
+`.program_text` to sit outside the prefix. Keep everything needed for startup
+and recovery in the prefix, including any constants those paths use.
+Ordinary program code already goes after the prefix.
 
 ```c
 #include "mini.h"
