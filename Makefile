@@ -53,7 +53,7 @@ sizes: build/app.bin
 	$(PI32V2_LLVM)/llvm-size -A build/app.elf
 	wc -c build/app.bin
 test: test-images test-display test-update test-9600 test-hardware test-vm test-art test-plain
-test-images: build/app.bin build/synthetic.bin
+test-images: build/app.bin build/synthetic.bin build/test-trial.bin build/trial-synthetic.bin
 	python3 tests/images.py
 test-display: build/app.bin build/crash.bin build/full.bin build/call.bin
 	python3 tests/display.py
