@@ -1,0 +1,79 @@
+# UV-5R Mini base
+
+Run one freestanding C program on a Baofeng UV-5R Mini with the NRF V0.27 memory
+map. The base provides a screen, keys, a clock, power control and a cable update
+receiver. The plain UV-5R is a different, incompatible radio.
+
+**Use at your own risk.** Losing power while the loader rewrites flash can leave
+the radio needing an external programmer. Keep a backup and an independent way
+to recover. This project is unsuitable for radio firmware. It has no RF or audio
+drivers. Startup resets the RF chip, with no code to receive or transmit.
+Silence on air is inferred and has never been measured.
+
+## What has run on a radio
+
+On one test radio the screen, keys, power switch and clock worked. Three
+24-line diagnostic reports arrived in full over the cable at 9600 baud.
+The flash responded on PA13.
+The stock updater installed a program on the base, and Doom ran with sound.
+The installed `mm9pdy` demo received stock at 9600, wrote flash and handed
+over to the installer. Stock booted afterwards.
+
+Only that recovery prefix has completed an update on hardware. The default
+`plain` theme, PD3 wiring, 115200 baud, settings and preset retention, and recovery
+from a hung program remain untested on a radio. See the [trial results](docs/trial.md#observed-on-a-radio).
+
+## What a public clone can do
+
+| Task | Available with public dependencies? | Requirements |
+|---|---|---|
+| Build either theme, inspect sizes, run `make test-link` | Yes | Linux, GNU Make, Python 3 with Pillow and [PI32v2 LLVM 23.1.6-2](https://github.com/tidelands/pi32v2-llvm/releases/tag/pi32v2-23.1.6-2). The linker test checks that initialised recovery data is rejected. |
+| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Includes the linker check and 37 tests of the demo, screen, keys, artwork budgets, startup, watchdog, timers and trial reports. |
+| Run `make -j4 test`, the full `make -j4 mutants` or `make gallery` | No | Most tests use private support scripts for the cable host, synthetic stock layout, packing and independent checks. The gallery uses captures from these tests. |
+| Pack, check or install a cable image | No | Packing requires the private scripts, exact NRF V0.27 stock, the packed L2 loader and the radio's key. Installation also needs a compatible updater and cable. |
+
+We neither supply nor link to those private inputs. A successful build produces
+a raw program. It takes a separate [packing and verification step](docs/update.md#private-inputs)
+to make an installable update. Releases contain [source only](docs/releasing.md).
+
+## Build and test
+
+From the repository root, run `make` and `make sizes`. The demo draws mountains
+and shows the current key and frame count. Outputs are `build/app.elf`,
+`build/app.map` and `build/app.bin`. Run `make THEME=mm9pdy` for the alternate
+[artwork](docs/art.md). Pass the same theme to each Make invocation. That design
+shows the owner's callsign. Please use `plain` or your own design for your builds.
+
+The tests use two GPL-3.0 emulators by path. Neither is bundled.
+
+| Variable | Default | Checkout |
+|---|---|---|
+| `PI32V2_LLVM` | `~/toolchains/pi32v2-llvm-23.1.6-2/pi32v2-llvm-23.1.6-2-linux-x64/bin` | Toolchain above |
+| `CPU_EMU` | `~/git/pi32v2-emu` | [pi32v2-emu](https://github.com/pskillen/pi32v2-emu) at `2b37a8b597b3b59105198cf8f7b0113fed985dfc` |
+| `MINI_EMU` | `~/git/uv5rmini-emu` | [uv5rmini-emu](https://github.com/pskillen/uv5rmini-emu) at `161aeb84c610e2bc383e315d44ce5cc5e14551c9` |
+| `OWNER_TOOLS` | `tmp/inputs/mm9pdy/tools` | Private scripts, unused by the public checks |
+
+Override paths on the command line or export them in your shell. For example,
+
+```sh
+make -j4 test-public PI32V2_LLVM=/opt/pi32v2/bin \
+    CPU_EMU="$HOME/src/pi32v2-emu" MINI_EMU="$HOME/src/uv5rmini-emu"
+```
+
+The public groups are `test-link`, `test-public-display`, `test-public-board`,
+`test-public-art`, `test-public-clock`, `test-clock-trial`, `test-gap`,
+`test-gap-degraded` and `test-trust-report`. Public mutation groups are
+`mutants-trust`, `mutants-gap`, `mutants-gap-degraded`, `mutants-trust-report`,
+`mutants-clock-trial`, `mutants-stopwatch`, `mutants-screen` and `mutants-report`.
+Each checks that a deliberate fault fails its test after the original passes.
+
+Read [writing a program](docs/program.md), [startup and memory](docs/startup.md),
+[recovery](docs/update.md) and the [source ledger](docs/SOURCES.md).
+
+## Acknowledgements and licence
+
+Thanks to Sean's [Open UV-5R Mini](https://github.com/MegaTheLEGEND/Open-UV5R-Mini)
+for identifying PA13 as flash select and the watchdog reset during hand-over
+(hardware findings, no code). See the [original findings](docs/SOURCES.md#v027-wiring-and-rom-entry-corrections).
+
+[MIT licence](LICENSE).

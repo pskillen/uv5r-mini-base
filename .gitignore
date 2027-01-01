@@ -1,0 +1,6 @@
+tmp/
+build/
+__pycache__/
+*.ufw
+*.bin
+*.elf
