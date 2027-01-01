@@ -84,7 +84,8 @@ The first line shows SPI1 or GPIO and the raw entry byte at P33 0x80. CLK08,
 CLK0C, CLK10 and CLK14 are CLOCK snapshots before UART setup. PRE CON and PRE DIV
 show SPI0 CON and BAUD, sampled again immediately before suspension. SUS CON and
 SUS DIV show dashes until the probe samples the same registers from RAM after
-ROM suspend(1) and before resume(1).
+ROM suspend(1) and before resume(1). In modes 6 and 7 nothing is sampled, yet
+the second report shows zeros there. Do not read them as register values.
 In ordinary read mode the RAM probe issues only JEDEC ID reads. It tries
 PA13 first and PD3 if necessary. Modes 6 and 7 skip suspension and probing.
 On page two, the PB11 line shows dashes before the probe, then PA for PA13
@@ -196,16 +197,30 @@ These results come from one test radio with NRF V0.27.
 - On 31 December the installed `mm9pdy` demo ran from the factory entry
   at about 32 frames per second for ten minutes. Its own UPDATE receiver
   took stock at 9600, wrote flash and started the installer at 19200.
-  Stock booted. This is the evidence for the
-  [recorded prefix](update.md#recovery-prefix).
+  Stock booted. The whole update took 314 seconds. This is the evidence for
+  the [recorded prefix](update.md#recovery-prefix).
+- Plugging the cable in and out put a few stray bytes on the serial line.
+  Ignore bytes before and after the report text.
 - The stock updater installed a program on the base. Doom also ran with
   sound. The base provides no audio driver.
 
-No radio test has established 115200 operation, settings and FM preset
-retention, recovery from a hung program, PD3 wiring or the `plain` build.
-The watchdog timeout, exact DMA behaviour, ROM changes to SPI0, electrical
-levels and RF silence still need measurement. A successful update says
-nothing about surviving power loss during a rewrite.
+[Gaps](gaps.md) lists what no radio test has shown.
+
+## Where the model misled
+
+The emulator passed work that then failed, or would have failed, on a radio.
+
+- The flash select, the port R register bank and the watchdog over hand-over
+  were wiring assumptions taken from the model. The timers were modelled as
+  32-bit. Each was wrong on the radio. Make the model reproduce a radio
+  symptom before fixing it.
+- Review found the model too kind: the host changed baud at once, the DMA
+  pointer always reset, frames arrived whole, transmit completed at once, the
+  flash was never busy and the watchdog never expired. Each let a real fault
+  pass. Add the pessimistic behaviour to the model and test against it.
+- Give paired timers different phases, and try both terminal-count rules.
+- A passing install chain checks formats, write ranges and hand-over logic.
+  It proves nothing about the mask ROM or the electronics.
 
 ## Acceptance before sole use
 

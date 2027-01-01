@@ -47,12 +47,12 @@ voltages, clocks or physical timing.
 |---|---|
 | First stage | Flash 0x1020 entry, 0x10A0 file. Restart ENC after the 16-byte header. Body at 0x4000, entry 0x02004000. The argument callback at +12 reads the file table and config, using context byte +4 as the decode flag. Dual read 0x3B has two dummy bytes. Cache RAM 0xF8000–0xFFFFF. Traced mask-ROM aliases 0x2112790–9C handle P33. A0, EC, F0 and F4 are modelled as no-ops. |
 | Clocks | Factory stage at 0x4000 leaves CLOCK+0x0C at 0x1C0, +0x10 zero, +0x14 at 0x20 and +0x40/+0x44 at 0x3440002B/0x1FA030EE. Tables 0x1E658D8 and 0x1E654BA, code 0x1E6983C imply 48 MHz with zero dividers. Timer 1 at 0x1E3FB62 supports the independent crystal time base. |
-| UART1 | 0x1E48318–0x1E483D6 console route, pad helpers 0x1E001B4–0x1E003DA, TX 0x3D and RX 0x3E at 0x1E493FE and 0x1E4942E. Clock fields 0x1E69D54 and 0x1E69D28, divisor 0x1E431DC and 0x1E493A8, DMA, CON and count latch 0x1E5949E. Bit 6 function inferred. |
+| UART1 | 0x1E48318–0x1E483D6 console route, pad helpers 0x1E001B4–0x1E003DA, TX 0x3D and RX 0x3E at 0x1E493FE and 0x1E4942E. Clock fields 0x1E69D54 and 0x1E69D28, divisor 0x1E431DC and 0x1E493A8, DMA, CON and count latch 0x1E5949E. Bit 6 function inferred. Pads 0x3D and 0x3E are the processor's USB data pair, which the programming cable uses. |
 | Watchdog | P33 0x80 disable, zero, 0x0C, enable at 0x1E476E0–0x1E476F8. Feed 0x1E3E1CC. Timeout duration unknown. |
 | Internal NOR | 0x020001A0 and 0x02000474 suspend/resume with argument 1. Select 0x020001CA, sends 0x02000226, reads 0x020002BE, status 0x0200068E, writes 0x020006BC and 0x02000772, feeds 0x1E429AE. Factory SFC 0x280281, continuous modes 6/7 at 0x020004C8. Read-back over SPI0 avoids stale XIP cache lines. |
 | ROM return | 0x1E435BA to 0x020011E6, new SP/SSP and USP, disable MMU, divide clock, suspend with argument zero, leave PLL, clear registers, RTI to 0x110000. |
-| Board | 0x1E485EC GPIO trace, DIE at port +12. PB10 hold, PB11 pulled up and shutdown timing at 0x1E4C978. PB8 amplifier, PB6 lamp, PB9 and R0 LEDs, PC7 front end inferred at 0x1E400D6, 0x1E41906, 0x1E40CE0, 0x1E418E0 and 0x1E41382. PA1/PB3 analogue at 0x1E4698A. R output, direction and enable at P33 0x8099–0x809B and 0x80A5. |
-| RF | Board start trace from 0x1E485EC, PC1 select, PC0 pulled-up data, PA10 clock. Stock reset writes register zero with 0x8000 then zero. The base leaves TX controls at 0x1E3FC64, 0x1E4135C and 0x1E40D34 untouched. An inactive transmitter is inferred. |
+| Board | 0x1E485EC GPIO trace, DIE at port +12. PB10 hold, PB11 pulled up and shutdown timing at 0x1E4C978. PB8 amplifier, PB6 lamp, PB9 and R0 LEDs, PC7 front end inferred at 0x1E400D6, 0x1E41906, 0x1E40CE0, 0x1E418E0 and 0x1E41382. Stock's update mode drives PB10 low on entry at 0x1E492F4. PA1/PB3 analogue at 0x1E4698A. R output, direction and enable at P33 0x8099–0x809B and 0x80A5. |
+| RF | Board start trace from 0x1E485EC, PC1 select, PC0 pulled-up data, PA10 clock. Stock reset writes register zero with 0x8000 then zero. The base leaves TX controls at 0x1E3FC64, 0x1E4135C and 0x1E40D34 untouched. An inactive transmitter is inferred. No processor pin that enables the transmitter directly was found. Stock appears to key it through the RF chip's registers. |
 | LCD | Group mux 0x1E481F8, SPI1 0x1E48946–0x1E489AA, table 0x1E661AD. PB0 clock and PB1 output inferred, PB2 input. PB4 pulse and panel bytes 0x1E48A18–0x1E48C4A, 2 ms delay units 0x1E3D150. PB5 and D/C 0x1E3E444 and 0x1E3E4A6, window 0x1E3E518, PB7 light 0x1E41CA8. |
 | VM | Bank marks and geometry 0x1E56952, collection 0x1E42686, length and placement 0x1E42AF2, restore 0x1E42D30. Staged header at 0xFA000 for 0x66 used bytes, +13 through +15 erased, record at 0xFDF00 includes ota.bin at +0x58. |
 
@@ -86,6 +86,19 @@ injection. pi32v2.toml describes the interrupt gates, stack moves and RTI.
 - The linker reservations, trial labels, time budgets, generated test data,
   fault cases and mutation tables are project choices. The register values
   tested by the wiring models come from the board and ROM traces here.
+
+## Radio observations
+
+These are observations of one test radio. No trace backs them.
+
+- 30 December 2026. With the radio off and the programming cable plugged in,
+  pressing keys restarted another firmware's update screen again and again.
+  Unplugging the cable stopped it. Power through the cable is the suspected
+  cause and has not been measured.
+- 31 December 2026. A cable capture held one stray byte from plugging the
+  cable in and two from unplugging it, outside the report text.
+- 31 December 2026. A complete update through the base, app stage and
+  installer, took 314 seconds.
 
 ## Update display timing
 
