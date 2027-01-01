@@ -4,8 +4,9 @@ from hashlib import sha256
 import struct
 import sys
 import unittest
+import radio as cable
 from radio import RadioTest, ROOT, APP
-from model import boot, ready, Host, until, cable_tool, wire
+from model import boot, ready, Host, until, wire
 sys.path.insert(0,str(ROOT/"art"))
 from gallery import reference, STATES, HALF
 from convert import atlas
@@ -167,7 +168,6 @@ class Branded(Sessions,RadioTest):
         self.assertFalse(h.ext_flash.writes)
 
     def test_stall_at_last_pixel(self):
-        cable = cable_tool()
         # 75 setup bytes, 512 black windows and 29, then one art window.
         h=boot(self.app,chord=True,stall=75+512*75+1+75)
         t=Trace(h,self.syms)

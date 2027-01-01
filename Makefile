@@ -15,6 +15,7 @@ PROGRAM ?= demo/main.c
 export THEME ?= plain
 # Fail once, before starting parallel builds or test runners.
 required = $(if $(wildcard $(1)),,$(error Missing $(1). Check $(2)))
+ifneq ($(MAKECMDGOALS),clean)
 $(foreach tool,clang ld.lld llvm-objcopy,$(call required,$(PI32V2_LLVM)/$(tool),PI32V2_LLVM))
 ifneq ($(filter sizes,$(MAKECMDGOALS)),)
 $(call required,$(PI32V2_LLVM)/llvm-size,PI32V2_LLVM)
@@ -25,11 +26,15 @@ endif
 ifeq ($(shell python3 -B -c 'from PIL import Image, ImageDraw' 2>/dev/null && echo yes),)
 $(error Missing Pillow for python3)
 endif
+endif
 
 CORE := build/entry.o build/board.o build/lcd.o build/update.o build/flash.o build/hash.o
 BASE := $(CORE) build/art-$(THEME).o
 .PHONY: test-9600 all test test-display test-update test-images sizes FORCE
 all: build/app.bin
+.PHONY: clean
+clean:
+	rm -rf build
 build:
 	mkdir -p $@
 build/art-%.h: art/screens.py art/convert.py | build
@@ -149,11 +154,6 @@ test-wire: build/app.bin build/synthetic.bin
 	python3 tests/guards.py Guards.test_wire Guards.test_exit
 test-crc: build/app.bin build/synthetic.bin
 	python3 tests/guards.py Guards.test_inner_crc
-test-link: build/app.bin
-	@echo 'int forbidden = 1;' | $(CC) $(FLAGS) -x c -c - -o build/forbidden.o
-	@if $(LD) $(LINK_FLAGS) -T src/mini.ld $(BASE) build/app.program.o build/forbidden.o -o build/forbidden.elf 2>build/forbidden.log; then exit 1; fi
-	@grep -q 'initialised data in recovery' build/forbidden.log && echo 'PASS linker rejected initialised recovery data'
-.PHONY: mutants-art test-art-guards test-stage-power
 # Compile real program objects and require the diagnostic for that section.
 define reject_section
 	@echo '$(1)' | $(CC) $(FLAGS) -x c -c - -o build/forbidden.program.o
@@ -161,13 +161,18 @@ define reject_section
 	@grep -Fq '($(2)) is being placed' build/forbidden.log || { cat build/forbidden.log; exit 1; }
 	@echo 'PASS linker rejected $(2)'
 endef
+test-link: build/app.bin
+	@echo 'int forbidden = 1;' | $(CC) $(FLAGS) -x c -c - -o build/forbidden.o
+	@if $(LD) $(LINK_FLAGS) -T src/mini.ld $(BASE) build/app.program.o build/forbidden.o -o build/forbidden.elf 2>build/forbidden.log; then exit 1; fi
+	@grep -q 'initialised data in recovery' build/forbidden.log && echo 'PASS linker rejected initialised recovery data'
+	$(call reject_section,void program(void) {} __attribute__((constructor)) void init(void) { static volatile int x; x++; },.init_array)
+	$(call reject_section,void program(void) {} __attribute__((section(".custom_rw"))) int value = 1;,.custom_rw)
+	$(call reject_section,void program(void) {} __attribute__((section(".custom_ro"))) const int table[] = {1};,.custom_ro)
+.PHONY: mutants-art test-art-guards test-stage-power
 test: test-art-guards test-stage-power
 test-art-guards test-stage-power: build/app.bin build/synthetic.bin
 test-art-guards:
 	python3 tests/guards.py Guards.test_decoder_bounds Guards.test_stamp_bounds Guards.test_panel_failure Guards.test_redraw \
-	$(call reject_section,void program(void) {} __attribute__((constructor)) void init(void) { static volatile int x; x++; },.init_array)
-	$(call reject_section,void program(void) {} __attribute__((section(".custom_rw"))) int value = 1;,.custom_rw)
-	$(call reject_section,void program(void) {} __attribute__((section(".custom_ro"))) const int table[] = {1};,.custom_ro)
 	    Guards.test_reset_waits Guards.test_rejected_progress
 test-stage-power:
 	python3 tests/guards.py Guards.test_stage_power
@@ -191,12 +196,14 @@ test-p33:
 mutants: mutants-trust mutants-gap mutants-gap-degraded mutants-trust-report
 .PHONY: mutants-clock mutants-exit mutants-clock-trial mutants-stopwatch mutants-screen mutants-report
 mutants: mutants-clock mutants-exit mutants-clock-trial mutants-stopwatch mutants-screen mutants-report
+.PHONY: mutants-erase mutants-receiver
+mutants: mutants-erase mutants-receiver
 mutants: mutants-uart mutants-flash mutants-entry mutants-art mutants-recheck mutants-trial
 mutants-trial mutants-clock-trial mutants-stopwatch mutants-screen mutants-report mutants-gap mutants-gap-degraded mutants-trust-report: build/app.bin build/test-trial.bin
 	python3 tests/mutants.py $(@:mutants-%=%) "$(CC)" "$(LD)" "$(COPY)" "$(FLAGS) -DTRIAL -Idemo" \
 	    $(TRIAL_OBJECTS) build/trial.program.o
 mutants-art: build/art-$(THEME).h
-mutants-uart mutants-flash mutants-entry mutants-art mutants-recheck mutants-clock mutants-exit mutants-trust: build/app.bin build/synthetic.bin
+mutants-erase mutants-receiver mutants-uart mutants-flash mutants-entry mutants-art mutants-recheck mutants-clock mutants-exit mutants-trust: build/app.bin build/synthetic.bin
 	python3 tests/mutants.py $(@:mutants-%=%) "$(CC)" "$(LD)" "$(COPY)" "$(FLAGS)" \
 	    $(filter-out build/hash.o,$(BASE)) build/synthetic.o build/app.program.o
 
@@ -237,31 +244,41 @@ test-trust-report:
 
 # Reuse the ordinary probes that need neither the private host nor stock fixtures.
 .PHONY: test-public test-public-display test-public-board test-public-clock test-public-art
-test-public: test-link test-public-display test-public-board test-public-clock test-public-art \
+# Run the digest check last so a broken guard reports the behavioural failure.
+.PHONY: test-prefix test-public-guards test-public-receiver
+test: test-prefix test-public-receiver
+test-public: test-public-guards test-public-receiver test-link test-public-display \
+             test-public-board test-public-clock test-public-art \
              test-clock-trial test-gap test-gap-degraded test-trust-report
-test-public-display: build/app.bin
-	python3 tests/display.py Board.test_demo_and_keys Board.test_stall_mid_pixel_redraws_entire_picture
+test-prefix test-public: build/app.bin
+	python3 tests/prefix.py $(THEME)
+test-public-display: test-display
+test-public-receiver: build/app.bin build/synthetic.bin
+	python3 tests/receiver.py
+test-public-guards: build/app.bin build/synthetic.bin
+	python3 tests/linked.py Guards
 test-public-board: build/app.bin build/test-trial.bin
 	python3 tests/hardware.py Hardware.test_levels_watchdog_and_off Hardware.test_panel_reset_mux_mode_and_bytes \
 	    Trial.test_silent_spi_manual_retry Evidence.test_probe_select Evidence.test_protection_and_dma \
-	    Quiet.test_timer_fails_during_panel_init Quiet.test_blank_serial_and_rx_abort
+	    Hardware.test_uart_setup_latch_while_panel_dead Trial.test_before_probe Trial.test_diagnostics_and_menu \
+	    Quiet Faults.test_ping_during_fault_line
 test-public-clock: build/app.bin build/synthetic.bin
 	python3 tests/clock.py Clock.test_gaps Clock.test_rollover Clock.test_identical_lows Clock.test_fallback_origin \
 	    Clock.test_short Clock.test_healthy_spi Trust $(foreach f,Ignored Stuck Slow Late,$(f).test_glitch)
-	python3 tests/linked.py Guards
 test-public-art: build/app.bin build/screen-mm9pdy.bin build/screen-plain.bin
-	python3 tests/artwork.py Branded.test_art_budget Plain.test_art_budget Plain.test_anonymous_default
+	python3 tests/artwork.py Branded.test_art_budget Branded.test_stall_at_last_pixel Plain.test_art_budget Plain.test_anonymous_default
 
 # Check paths once, including when running an individual group.
 checks := $(filter test% mutants% gallery,$(MAKECMDGOALS))
-ifneq ($(filter-out test-link,$(checks)),)
+ifneq ($(filter-out test-link test-prefix,$(checks)),)
 $(call required,$(CPU_EMU)/pi32v2_emu/__init__.py,CPU_EMU)
 $(call required,$(MINI_EMU)/uv5rmini_emu/__init__.py,MINI_EMU)
 ifeq ($(shell command -v cc),)
 $(error Missing host C compiler (cc) for the emulators)
 endif
 endif
-public := test-link test-public% test-clock-trial test-gap test-gap-degraded test-trust-report \
+public := test-link test-prefix test-display test-quiet test-public% test-clock-trial test-gap test-gap-degraded test-trust-report \
+          mutants-erase mutants-receiver mutants-trial \
           mutants-trust mutants-gap mutants-gap-degraded mutants-trust-report \
           mutants-clock-trial mutants-stopwatch mutants-screen mutants-report
 ifneq ($(filter-out $(public),$(checks)),)

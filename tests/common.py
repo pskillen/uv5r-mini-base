@@ -3,11 +3,10 @@
 from dataclasses import replace
 import os
 import secrets
-from radio import RadioTest, ROOT, APP
+from radio import RadioTest, ROOT, APP, LOADER
 from layout import NRF, br23_ufw, digest, crc, END
 import br23_synth
 
-LOADER = bytes(i % 251 for i in range(15848))
 BANK = b"\x55\xaa\xaa\x55" + bytes([crc(b"abc") & 255, 17, 48, 0]) + b"abc"
 
 

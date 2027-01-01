@@ -27,9 +27,9 @@ Only that recovery prefix has completed an update on hardware. Read the
 
 | Task | Available with public dependencies? | Requirements |
 |---|---|---|
-| Build either theme, inspect sizes, run `make test-link` | Yes | Linux, GNU Make, Python 3 with Pillow and [PI32v2 LLVM 23.1.6-2](https://github.com/tidelands/pi32v2-llvm/releases/tag/pi32v2-23.1.6-2). The linker test checks that initialised recovery data is rejected. |
-| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Includes the linker check and 37 tests of the demo, screen, keys, artwork budgets, startup, watchdog, timers and trial reports. |
-| Run `make -j4 test`, the full `make -j4 mutants` or `make gallery` | No | Most tests use private support scripts for the cable host, synthetic stock layout, packing and independent checks. The gallery uses captures from these tests. |
+| Build either theme, inspect sizes, run `make test-link` | Yes | Linux, GNU Make, Python 3 with Pillow and [PI32v2 LLVM 23.1.6-2](https://github.com/tidelands/pi32v2-llvm/releases/tag/pi32v2-23.1.6-2). The linker test rejects initialised recovery data, constructors and unlisted program sections. |
+| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Includes 70 emulator and artwork tests, the linker checks and a recovery prefix check. |
+| Run `make -j4 test`, the full `make -j4 mutants` or `make gallery` | No | The full suite adds the private cable host, synthetic stock layout, packing and independent image checks. The gallery uses captures from these tests. |
 | Pack, check or install a cable image | No | Packing requires the private scripts, exact NRF V0.27 stock, the packed L2 loader and the radio's key. Installation also needs a compatible updater and cable. |
 
 We neither supply nor link to those private inputs. A successful build produces
@@ -42,8 +42,9 @@ From the repository root, run `make` and `make sizes`. The demo draws mountains
 and shows the current key and frame count. Outputs are `build/app.elf`,
 `build/app.map` and `build/app.bin`. Run `make THEME=mm9pdy` for the alternate
 [artwork](docs/art.md). Pass the same theme to each Make invocation. The themes
-share `build/`, so use separate checkouts to test both at once. That design
-shows the owner's callsign. Please use `plain` or your own design for your builds.
+share `build/`, so use separate checkouts to test both at once.
+`make clean` removes only `build/`. The alternate design shows the owner's callsign.
+Please use `plain` or your own design for your builds.
 
 The tests use two GPL-3.0 emulators by path. Neither is bundled.
 
@@ -62,12 +63,20 @@ make -j4 test-public PI32V2_LLVM=/opt/pi32v2/bin \
 ```
 
 GitHub runs `make test-public` and `make sizes` in both themes on every pull request
-and every push to `main`. The private tests only run locally.
+and every push to `main`. It checks the demo, display, keys, artwork, startup,
+watchdog, timers and trial reports. A [synthetic update](docs/update.md#test-coverage)
+checks the receiver through staging and ROM entry, including refusals for a
+bad frame CRC, wrong radio layout or wrong loader. It also checks flash limits
+and the first 12 KiB of each build. Only local private tests cover the owner's
+host, packing, full image checks, settings recovery and interrupted writes.
+GitHub runs neither the private suite nor the mutation groups.
 
-The public groups are `test-link`, `test-public-display`, `test-public-board`,
+The public groups are `test-link`, `test-prefix`, `test-public-display` (also
+`test-display`), `test-public-board`, `test-quiet`, `test-public-guards`, `test-public-receiver`,
 `test-public-art`, `test-public-clock`, `test-clock-trial`, `test-gap`,
 `test-gap-degraded` and `test-trust-report`. Public mutation groups are
-`mutants-trust`, `mutants-gap`, `mutants-gap-degraded`, `mutants-trust-report`,
+`mutants-erase`, `mutants-receiver`, `mutants-trial`, `mutants-trust`, `mutants-gap`,
+`mutants-gap-degraded`, `mutants-trust-report`,
 `mutants-clock-trial`, `mutants-stopwatch`, `mutants-screen` and `mutants-report`.
 Each checks that a deliberate fault fails its test after the original passes.
 
