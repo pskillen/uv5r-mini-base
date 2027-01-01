@@ -73,6 +73,16 @@ class Images(RadioTest):
             self.assertIn("Radio-proven mm9pdy",check_prefix(changed,"mm9pdy"))
             refuse(self,check_prefix,changed,"plain")
 
+    def test_refuse_test_builds_even_with_prefix_override(self):
+        from common import ROOT
+        for name, reason in (("synthetic", "loader pin"), ("test-trial", "trial"),
+                             ("trial-synthetic", "loader pin")):
+            with self.subTest(name=name):
+                app = (ROOT/f"build/{name}.bin").read_bytes()
+                image = build(self.raw,app,LOADER,self.secret,self.spec)
+                with self.assertRaisesRegex(ValueError,reason):
+                    verify(self.raw,app,image,self.secret,self.spec,allow_prefix_change=True)
+
     def test_round_trip_and_boundaries(self):
         self.assertEqual(self.image,build(self.inert,APP,LOADER,self.secret,self.spec))
         from common import prefix_flags

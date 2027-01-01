@@ -42,6 +42,20 @@ def check_prefix(app, theme=None, allow_prefix_change=False):
 
 def verify(source, app, image, secret, spec=NRF, *, theme=None, allow_prefix_change=False):
     result=verify_image(source,app,image,secret,spec)
+    # pack.main calls this before opening the output. The offline stock
+    # chain uses verify_image alone because stock has no base prefix.
+    prefix = app[:0x3000]
+    # src/hash.c stores the eight SHA-256 words in native byte order.
+    production = struct.pack("<8I", *struct.unpack(">8I", bytes.fromhex(NRF.loader_sha)))
+    synthetic = struct.pack("<8I", 0x2287bf1d, 0x9c6a66fa, 0x9ca721fb, 0xe23f36d0,
+                            0x3bece796, 0xe1f62dae, 0x54ad32c0, 0xc0ead4ef)
+    require(synthetic not in prefix and production in prefix, "synthetic or missing production loader pin")
+    # With the pinned compiler, boot loads &_boot_chord at +0x60.
+    # Require the factory address and an enabled chord. Trial links put
+    # boot elsewhere, even if given the factory base explicitly.
+    require(prefix[0x40:0x44] == struct.pack("<I", 1) and
+            prefix[0x62:0x66] == struct.pack("<I", 0x1e00100 + 0x40),
+            "trial or unrecognised factory entry")
     print(check_prefix(app,theme,allow_prefix_change),file=sys.stderr)
     return result
 

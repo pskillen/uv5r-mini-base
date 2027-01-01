@@ -206,7 +206,10 @@ Pass `--theme plain` or `--theme mm9pdy` to require a specific theme. Without a
 selector either recorded digest can match. Once a digest is recorded, an unmatched
 prefix requires `--allow-prefix-change` on both pack and check, including the first
 test of a second theme. This flag leaves the prefix marked unproven and does not
-relax any image, loader or write-range check. The prefix holds startup,
+relax any image, loader or write-range check. Both commands refuse synthetic
+loader pins and trial builds even with the override. They require the production
+loader digest words and the factory boot chord and address in the prefix.
+The prefix holds startup,
 drivers, receiver and artwork, so a change to any of them or to the toolchain
 can mean a new radio trial. The offline private chain also tests
 stock as a target, so it checks image integrity separately from the base prefix.
