@@ -1,0 +1,65 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TOOLCHAIN: pi32v2-llvm-23.1.6-2-linux-x64
+  TOOLCHAIN_URL: https://github.com/tidelands/pi32v2-llvm/releases/download/pi32v2-23.1.6-2
+  TOOLCHAIN_SHA256: b9aa6878a3e9863d54f7dea96ec5dd2e4f438b02a1503f7b042fa601bb5e4c22
+
+jobs:
+  public:
+    name: Public tests (${{ matrix.theme }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [plain, mm9pdy]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Keep both emulator commits the same as the table in README.md.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: pskillen/pi32v2-emu
+          ref: 2b37a8b597b3b59105198cf8f7b0113fed985dfc
+          path: deps/pi32v2-emu
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: pskillen/uv5rmini-emu
+          ref: 161aeb84c610e2bc383e315d44ce5cc5e14551c9
+          path: deps/uv5rmini-emu
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - run: python3 -m pip install Pillow==12.1.1
+      - name: Install the compiler
+        run: |
+          curl -fsSL --retry 3 -o toolchain.tar.xz "$TOOLCHAIN_URL/$TOOLCHAIN.tar.xz"
+          echo "$TOOLCHAIN_SHA256  toolchain.tar.xz" | sha256sum -c -
+          tar -xJf toolchain.tar.xz -C deps
+      - name: Point the build at them
+        run: |
+          {
+            echo "PI32V2_LLVM=$PWD/deps/$TOOLCHAIN/bin"
+            echo "CPU_EMU=$PWD/deps/pi32v2-emu"
+            echo "MINI_EMU=$PWD/deps/uv5rmini-emu"
+            echo "THEME=${{ matrix.theme }}"
+          } >> "$GITHUB_ENV"
+      - run: make -j4 test-public
+      - run: make sizes
