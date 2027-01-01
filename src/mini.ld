@@ -53,5 +53,8 @@ SECTIONS {
   }
   ASSERT(_image + SIZEOF(.data) <= slot_end, "NRF app slot full")
   ASSERT(_bss_end <= 0x29d00, "program overlaps stack")
+  .symtab 0 : { *(.symtab) }
+  .strtab 0 : { *(.strtab) }
+  .shstrtab 0 : { *(.shstrtab) }
   /DISCARD/ : { *(.comment .note* .eh_frame* .llvm_addrsig) }
 }
