@@ -27,8 +27,8 @@ Only that recovery prefix has completed an update on hardware. Read the
 
 | Task | Available with public dependencies? | Requirements |
 |---|---|---|
-| Build either theme, inspect sizes, run `make test-link` | Yes | Linux, GNU Make, Python 3 with Pillow and [PI32v2 LLVM 23.1.6-2](https://github.com/tidelands/pi32v2-llvm/releases/tag/pi32v2-23.1.6-2). The linker test rejects initialised recovery data, constructors and unlisted program sections. |
-| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Includes 70 emulator and artwork tests, the linker checks and a recovery prefix check. |
+| Build either theme, inspect sizes, run `make test-link` | Yes | Linux, GNU Make, Python 3 with Pillow and [PI32v2 LLVM 23.1.6-2](https://github.com/tidelands/pi32v2-llvm/releases/tag/pi32v2-23.1.6-2). The linker tests reject initialised recovery data, constructors and unlisted or reserved program sections. They also check that linking from a parent project preserves the prefix. |
+| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Includes 73 emulator and artwork tests, seven linker checks and a recovery prefix check. |
 | Run `make -j4 test`, the full `make -j4 mutants` or `make gallery` | No | The full suite adds the private cable host, synthetic stock layout, packing and independent image checks. The gallery uses captures from these tests. |
 | Pack, check or install a cable image | No | Packing requires the private scripts, exact NRF V0.27 stock, the packed L2 loader and the radio's key. Installation also needs a compatible updater and cable. |
 
@@ -66,8 +66,9 @@ GitHub runs `make test-public` and `make sizes` in both themes on every pull req
 and every push to `main`. It checks the demo, display, keys, artwork, startup,
 watchdog, timers and trial reports. A [synthetic update](docs/update.md#test-coverage)
 checks the receiver through staging and ROM entry, including refusals for a
-bad frame CRC, wrong radio layout or wrong loader. It also checks flash limits
-and the first 12 KiB of each build. Only local private tests cover the owner's
+bad frame CRC, oversized entry, wrong radio layout or wrong loader. It also
+checks read retries, flash limits, page readback, the hand-off record and
+the first 12 KiB of each build. Only local private tests cover the owner's
 host, packing, full image checks, settings recovery and interrupted writes.
 GitHub runs neither the private suite nor the mutation groups.
 
