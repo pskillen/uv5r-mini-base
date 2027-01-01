@@ -4,7 +4,7 @@ from binascii import crc_hqx
 import struct
 import unittest
 from radio import APP_SLOT, LOADER, RadioTest, frame
-from linked import A, RECORD, STAGE, SYNTH
+from linked import A, RECORD, STAGE, SYNTH, call
 from model import boot, ready, until
 
 OTA = 0x7b200
@@ -46,11 +46,13 @@ def scramble(data):
     return bytes(result)
 
 
-def replies(raw, loader):
+def replies(raw, loader, oversize):
     # Only the OTA and metadata CRCs are read. No flash payload is built.
     ota = checked(struct.pack("<HIII16s", crc(loader), 32, len(loader), 0x41, b"uart_user.bin")) + loader
     table = scramble(struct.pack("<HH4xIII44x16s", 0, 0, 512, 0x7b000, 0x7b000, b"flash.bin"))
-    table += scramble(struct.pack("<HHH2xIII44x16s", 100, 1, crc(ota), OTA, len(ota), 0x4000, b"ota.bin"))
+    # Keep the real bytes and all checksums intact even for a false length.
+    declared = len(ota) + 1 if oversize else len(ota)
+    table += scramble(struct.pack("<HHH2xIII44x16s", 100, 1, crc(ota), OTA, declared, 0x4000, b"ota.bin"))
     header = checked(struct.pack("<HIHHH2x48s", crc(table), OTA+0x4000, 2, 4, 512, b"AC695N"))
     blocks = {0: scramble(header)+table, 512: raw[0x1000:0x10a0], 0x3200: raw[0x4000:0x4100]}
     blocks.update({OTA+i: ota[i:i+512] for i in range(0,len(ota),512)})
@@ -58,11 +60,11 @@ def replies(raw, loader):
 
 
 class Receiver(RadioTest):
-    def transfer(self, loader=LOADER, mismatch=False):
+    def transfer(self, loader=LOADER, mismatch=False, oversize=False):
         raw = bytearray(b"\xff"*0x100000)
         raw[A:A+4] = LIVE
         raw[0x4000:0x4100] = bytes(range(256))
-        blocks = replies(raw, loader)
+        blocks = replies(raw, loader, oversize)
         if mismatch:
             raw[0x4004] ^= 1  # Immutable directory byte, outside the CRC pairs.
         h = boot(SYNTH, bytes(raw), chord=True, directory=directory())
@@ -90,9 +92,12 @@ class Receiver(RadioTest):
         uart.receive(frame(1, speed), 9600)
         until(h, lambda: errors or h.pc == 0x110000, 200000000, 1000000)
         self.assertFalse(h.ext_flash.writes)
-        if mismatch or loader != LOADER:
+        if oversize or mismatch or loader != LOADER:
             self.assertEqual(errors, [b"\x86"])
-            self.assertEqual(reads, list(blocks)[:3] if mismatch else list(blocks))
+            if oversize:
+                self.assertEqual(reads, [0])  # Refuse before fetching any flash bytes.
+            else:
+                self.assertEqual(reads, list(blocks)[:3] if mismatch else list(blocks))
             self.assertFalse(h.int_flash.writes)
             self.assertEqual(h.peek(0x2ff88,112), bytes(112))
         else:
@@ -108,6 +113,10 @@ class Receiver(RadioTest):
             self.assertEqual(data[STAGE+32:STAGE+32+len(loader)+4], loader+LIVE)
             record = h.peek(0x2ff88,112)
             self.assertEqual(record, data[RECORD:RECORD+112])
+            self.assertEqual(struct.unpack_from("<H", record)[0], crc(record[2:80]))
+            self.assertEqual(struct.unpack_from("<3H", record, 2), (0x5a04, 0x5a01, 0x5441))
+            self.assertEqual(struct.unpack_from("<3I", record, 0x28), (0x3d, 0x3e, 115200))
+            self.assertEqual(record[0x58:0x60], b"ota.bin\0")
             self.assertEqual(struct.unpack_from("<I",record,0x48)[0], STAGE)
 
     def test_stage(self):
@@ -119,6 +128,31 @@ class Receiver(RadioTest):
 
     def test_radio_match(self):
         self.transfer(mismatch=True)
+
+    def test_oversize_entry(self):
+        self.transfer(oversize=True)
+
+    def test_readback(self):
+        h = boot(SYNTH, b"\xff"*0x100000, chord=True)
+        ready(h)
+        page = bytes(range(256))
+        h.poke(0x6000, page)
+
+        def damage(op, start, end):
+            h.int_flash.data[end-1] ^= 1
+
+        h.int_flash.on_write = damage
+        self.assertFalse(call(h, "flash_program", STAGE, 0x6000, len(page)))
+        self.assertEqual(h.int_flash.writes, [(2, STAGE, STAGE+256)])
+        self.assertEqual(h.int_flash.data[STAGE:STAGE+256], page[:-1] + b"\xfe")
+
+    def test_attempts(self):
+        h = boot(SYNTH, chord=True)
+        ready(h)
+        # Leave all requests unanswered and count complete frames on the wire.
+        request = frame(2, struct.pack("<II", OTA, 512))
+        self.assertFalse(call(h, "fetch", OTA, 512, 0x6000, limit=210000000))
+        self.assertEqual(h.uarts[1].tx, request*4)
 
     def test_frame_crc(self):
         h = boot(SYNTH, chord=True)

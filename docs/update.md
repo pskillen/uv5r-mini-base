@@ -197,10 +197,14 @@ GitHub runs `make test-public` and `make sizes` for both themes. Alongside
 the demo, board, trial, linker and prefix checks, it boots the synthetic
 receiver in the emulator. A small in-memory peer answers only the requested
 ranges at 115200 baud. The tests check the four sector erases, page writes,
-staged test loader, RAM and NOR records and arrival at ROM. They also check
-flash limits and select pins, SPI timeouts, DMA handling, a bad frame CRC,
-an immutable directory mismatch and a changed loader with fresh CRCs.
-Run `make -j4 mutants-erase mutants-receiver` locally to plant the five faults.
+staged test loader and arrival at ROM. They compare the RAM and NOR records,
+check the fields and recompute the CRC over bytes 2 through 79.
+
+Other probes check four attempts on silence, a damaged last byte on page
+readback, flash limits and select pins, SPI timeouts and DMA handling.
+The receiver must reject a bad frame CRC, an oversized OTA entry, a directory
+mismatch and a changed loader with fresh CRCs. Run
+`make -j4 mutants-erase mutants-receiver` locally to plant nine faults.
 
 Only the private suite adds the owner's cable host, complete 9600 baud
 transfers, packing and full image verification, settings bank selection,
