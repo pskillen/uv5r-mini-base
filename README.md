@@ -19,9 +19,9 @@ The stock updater installed a program on the base, and Doom ran with sound.
 The installed `mm9pdy` demo received stock at 9600, wrote flash and handed
 over to the installer. Stock booted afterwards.
 
-Only that recovery prefix has completed an update on hardware. The default
-`plain` theme, PD3 wiring, 115200 baud, settings and preset retention, and recovery
-from a hung program remain untested on a radio. See the [trial results](docs/trial.md#observed-on-a-radio).
+Only that recovery prefix has completed an update on hardware. Read the
+[gaps](docs/gaps.md) before relying on it and the
+[trial results](docs/trial.md#observed-on-a-radio) for the evidence.
 
 ## What a public clone can do
 
@@ -69,7 +69,8 @@ The public groups are `test-link`, `test-public-display`, `test-public-board`,
 Each checks that a deliberate fault fails its test after the original passes.
 
 Read [writing a program](docs/program.md), [startup and memory](docs/startup.md),
-[recovery](docs/update.md) and the [source ledger](docs/SOURCES.md).
+[recovery](docs/update.md), the [decisions](docs/decisions.md),
+the [gaps](docs/gaps.md) and the [source ledger](docs/SOURCES.md).
 
 ## Acknowledgements and licence
 
