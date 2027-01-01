@@ -83,6 +83,12 @@ class Images(RadioTest):
                 with self.assertRaisesRegex(ValueError,reason):
                     verify(self.raw,app,image,self.secret,self.spec,allow_prefix_change=True)
 
+    def test_unrecognised_factory_entry_explains_rebuild(self):
+        app = flipped(APP,0x62)
+        image = build(self.raw,app,LOADER,self.secret,self.spec)
+        with self.assertRaisesRegex(ValueError, r"0x40.*0x1e00140.*0x62.*pinned compiler.*flags"):
+            verify(self.raw,app,image,self.secret,self.spec,allow_prefix_change=True)
+
     def test_round_trip_and_boundaries(self):
         self.assertEqual(self.image,build(self.inert,APP,LOADER,self.secret,self.spec))
         from common import prefix_flags

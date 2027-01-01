@@ -49,13 +49,17 @@ def verify(source, app, image, secret, spec=NRF, *, theme=None, allow_prefix_cha
     production = struct.pack("<8I", *struct.unpack(">8I", bytes.fromhex(NRF.loader_sha)))
     synthetic = struct.pack("<8I", 0x2287bf1d, 0x9c6a66fa, 0x9ca721fb, 0xe23f36d0,
                             0x3bece796, 0xe1f62dae, 0x54ad32c0, 0xc0ead4ef)
-    require(synthetic not in prefix and production in prefix, "synthetic or missing production loader pin")
+    require(synthetic not in prefix and production in prefix, "synthetic or missing production loader pin. "
+            "Expected the production L2 SHA-256 words in the first 12 KiB. "
+            "Run make clean, then rebuild with the pinned compiler and Makefile flags.")
     # With the pinned compiler, boot loads &_boot_chord at +0x60.
     # Require the factory address and an enabled chord. Trial links put
     # boot elsewhere, even if given the factory base explicitly.
     require(prefix[0x40:0x44] == struct.pack("<I", 1) and
             prefix[0x62:0x66] == struct.pack("<I", 0x1e00100 + 0x40),
-            "trial or unrecognised factory entry")
+            "trial or unrecognised factory entry. Expected the enabled boot chord (1) at app +0x40 "
+            "and its address (0x1e00140) at +0x62. "
+            "Run make clean, then rebuild with the pinned compiler and Makefile flags.")
     print(check_prefix(app,theme,allow_prefix_change),file=sys.stderr)
     return result
 
