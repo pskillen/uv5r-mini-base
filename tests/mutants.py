@@ -9,6 +9,15 @@ import time
 
 # file, exact source, replacement, focused binary probe
 CASES = {
+    "erase": [
+        ("flash","a>=STAGE_MIN && a<VM_END && !(a&4095) && ","","Guards.boundaries"),
+        ("update","for (unsigned a=at; a<VM_END;","for (unsigned a=0; a<VM_END;","Receiver.stage"),
+    ],
+    "receiver": [
+        ("update"," && pinned(stage+32)","","Receiver.loader_pin"),
+        ("update","!matching_radio()","(matching_radio(),false)","Receiver.radio_match"),
+        ("update","if (crc(p,n-2)==get16(p+n-2)) return p;","return p;","Receiver.frame_crc"),
+    ],
     "clock": [
         ("flash","ticks+=low+(wraps<<16);","ticks+=low; (void)wraps;","Clock.gaps"),
         ("flash","wraps=diff>>10","wraps=diff>>11","Clock.gaps"),
@@ -140,9 +149,11 @@ def probe(directory, test, trial, baseline=False):
     script,group=("hardware","Quiet") if trial else ("guards","Guards")
     if "." in test:
         group,test=test.split(".")
-        script="hardware" if trial else "clock"
+        script={"Guards":"linked", "Receiver":"receiver"}.get(group, "hardware" if trial else "clock")
     result=subprocess.run([sys.executable,"-B",f"tests/{script}.py",group+".test_"+test],
                           env=dict(os.environ,MUTANT_DIR=str(directory)),capture_output=True,text=True)
+    if script in ("receiver","linked") and result.returncode and "FAIL:" not in result.stderr:
+        raise RuntimeError(result.stderr)
     if baseline or "FAIL:" not in result.stderr and "ERROR:" not in result.stderr:
         if result.returncode:
             raise RuntimeError(result.stderr)

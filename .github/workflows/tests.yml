@@ -61,5 +61,5 @@ jobs:
             echo "MINI_EMU=$PWD/deps/uv5rmini-emu"
             echo "THEME=${{ matrix.theme }}"
           } >> "$GITHUB_ENV"
-      - run: make -j4 test-public
+      - run: make -j4 --output-sync test-public
       - run: make sizes

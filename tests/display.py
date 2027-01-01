@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 import unittest
+import radio as cable
 from radio import RadioTest, APP, ROOT
-from model import boot, ready, until, cable_tool
+from model import boot, ready, until
 from uv5rmini_emu.mini import KEYS
 
 
@@ -13,7 +14,6 @@ def read(h, name):
 
 
 def ping(h):
-    cable = cable_tool()
     ready(h)
     uart = h.uarts[1]
     uart.receive(cable.frame(6, b""), 9600)
@@ -77,9 +77,9 @@ class Board(RadioTest):
         self.assertFalse(stalled.ext_flash.writes)
 
     def test_reset_and_fault(self):
-        from layout import NRF
+        from radio import APP_SLOT
         crash, full, call = [(ROOT/f"build/{target}.bin").read_bytes() for target in ("crash","full","call")]
-        self.assertEqual(len(full), NRF.slot)
+        self.assertEqual(len(full), APP_SLOT)
         self.assertEqual(full[-1], 0xa5)
         h = boot(crash)
         self.assertEqual(h.run(2000000)[1], "fault")

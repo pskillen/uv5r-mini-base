@@ -39,7 +39,7 @@ overflow. A physical overrun can lose bytes.
 An unanswered read gets four attempts. Failure reports command 3 and returns to 9600.
 Silence during negotiation returns a changed rate to 9600. An idle 9600 listener
 stays armed, so a periodic reopen cannot interrupt an arriving ping. Junk alone keeps the negotiated rate.
-Tests run the owner's host Session in memory, including a delayed host rate switch.
+The private tests run the owner's host Session in memory, including a delayed rate switch.
 
 Only the fixed two-file L2 container is supported. The receiver checks the header and table CRCs,
 file offsets and sizes, installed XIP layout and immutable raw header and directory bytes. It
@@ -191,7 +191,29 @@ These bounds cover software polling. The watchdog period, ROM latency and real p
 latencies still need measurement. GPIO pixel shifting has a fixed number of writes per byte.
 Small fixed instruction spacers inside polling loops do not decide whether a device is ready.
 
+## Test coverage
+
+GitHub runs `make test-public` and `make sizes` for both themes. Alongside
+the demo, board, trial, linker and prefix checks, it boots the synthetic
+receiver in the emulator. A small in-memory peer answers only the requested
+ranges at 115200 baud. The tests check the four sector erases, page writes,
+staged test loader, RAM and NOR records and arrival at ROM. They also check
+flash limits and select pins, SPI timeouts, DMA handling, a bad frame CRC,
+an immutable directory mismatch and a changed loader with fresh CRCs.
+Run `make -j4 mutants-erase mutants-receiver` locally to plant the five faults.
+
+Only the private suite adds the owner's cable host, complete 9600 baud
+transfers, packing and full image verification, settings bank selection,
+interrupted restore, reset consent, power cuts and a stand-in installer.
+Neither suite runs a real installer on a radio.
+
 ## Recovery prefix
+
+`make test-prefix` compares the first 12 KiB of `build/app.bin` with
+[`tests/prefix.sha256`](../tests/prefix.sha256) for the chosen theme and pinned
+compiler. Program changes after that boundary leave the digest alone. If it
+changes, check the toolchain and review the recovery changes before replacing
+that theme's build digest. **Accepting a build digest proves nothing about a radio.**
 
 The production packer and checker hash the first 12 KiB of the supplied app after
 checking that the reconstructed image contains those exact bytes. The `mm9pdy` prefix

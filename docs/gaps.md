@@ -7,7 +7,17 @@ What is missing or unproven, roughly in the order you would meet it. The
 
 - A public clone cannot install anything. Packing needs private scripts, exact
   stock, the loader and the radio's key. We publish no cable sender.
-- Most tests need the same private scripts.
+
+## What GitHub checks
+
+- Both themes build. GitHub checks sizes, linker limits, the 12 KiB build
+  digest, the demo, board and trial probes, and a [synthetic cable update](update.md#test-coverage)
+  through staging and ROM entry. It checks flash bounds and rejects a bad
+  frame CRC, a different layout and a different loader.
+- Only the private suite runs the owner's host, packing and full image checks,
+  settings restore, interrupted writes and the simulated installer chain.
+  Mutation groups run locally. No test here proves recovery on a radio.
+- The `mm9pdy` prefix can grow by only 88 bytes before the linker refuses.
 
 ## Not shown on a radio
 
@@ -17,7 +27,7 @@ What is missing or unproven, roughly in the order you would meet it. The
   crash. The watchdog period is unmeasured.
 - Settings and FM presets surviving an update.
 - An update at 115200 baud.
-- The `plain` build. Its recovery prefix is not recorded.
+- The `plain` build. It has a build digest only.
 - A radio with flash select on PD3. PA13 is probed first with PD3 undriven, so
   such a radio could be misread.
 - Power loss while the loader rewrites flash. Expect to need a programmer.

@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import struct
 import unittest
+import radio as cable
 from radio import RadioTest, APP, ROOT
 from model import power_model, fail_timer, board, boot, until, ready, Host, cable_tool, wire, WireHost, elapse
 from wiring import PA13, PD3
@@ -79,7 +80,6 @@ class Hardware(RadioTest):
         self.assertEqual(h.rf.writes,[(0,32768),(0,0)])
 
     def test_uart_setup_latch_while_panel_dead(self):
-        cable = cable_tool()
         h=dirty(APP,chord=True,broken_screen=True)
         uart=h.uarts[1]
         writes=[]
@@ -291,7 +291,6 @@ class Evidence(RadioTest):
         until(h,lambda:screen(h)[8]=="PB11 1 PA 856014",10000000,10000)
 
     def test_text_and_key(self):
-        cable = cable_tool()
         h=dirty(trial_image(),address=0x1e40100)
         wire(h,slow_tx=True)
         u=h.uarts[1]
@@ -312,7 +311,7 @@ class Evidence(RadioTest):
         self.assertEqual([x.strip() for x in report[:12]],screen(h))
         self.assertEqual(len(report),24)
         self.assertEqual(report[21],f"RX1C    {u.regs[0x1c]:08X}")
-        self.assertEqual(list(cable.FrameParser().feed(bytes(u.tx))),[])
+        self.assertEqual(list(cable_tool().FrameParser().feed(bytes(u.tx))),[])
         h.keypad.down("A/B")
         until(h,lambda:len(u.tx)>=1224,50000000)
         self.assertEqual([x.strip() for x in report[12:]],screen(h))
@@ -324,7 +323,6 @@ class Evidence(RadioTest):
 
 class Quiet(RadioTest):
     def test_host_mutes_text(self):
-        cable = cable_tool()
         image=trial_image()
         h=dirty(image,address=0x1e40100)
         wire(h,slow_tx=True)
@@ -398,7 +396,6 @@ class Quiet(RadioTest):
         self.assertLessEqual(len(u.tx),sent+1)
 
     def test_p33_menu(self):
-        cable = cable_tool()
         from model import power_model
         h=dirty(trial_image(),address=0x1e40100)
         power_model(h,p33_steps=100000)
@@ -430,12 +427,11 @@ class Faults(RadioTest):
         return h
 
     def check_line(self,h,reason,value):
-        cable = cable_tool()
         u=h.uarts[1]
         expected=f"FAULT {reason} P33={value} CLK=00000000 000001C0 00000C0C 000000A0\n".encode()
         until(h,lambda:b"\n" in u.tx,12000000,50000)
         self.assertEqual(u.tx,expected)
-        self.assertFalse(list(cable.FrameParser().feed(bytes(u.tx))))
+        self.assertFalse(list(cable_tool().FrameParser().feed(bytes(u.tx))))
         u.receive(cable.frame(6,b""),9600)
         reply=cable.frame(1,b"")
         until(h,lambda:len(u.tx)>=len(expected)+len(reply),2500000)
@@ -467,7 +463,6 @@ class Faults(RadioTest):
         self.check_line(h,"P33","0B7")
 
     def test_ping_during_fault_line(self):
-        cable = cable_tool()
         h=self.start(frozen=True)
         u=h.uarts[1]
         elapse(h,562500)
@@ -481,7 +476,6 @@ class Faults(RadioTest):
 
 class Trial(RadioTest):
     def test_before_probe(self):
-        cable = cable_tool()
         image=trial_image()
         h=dirty(image,address=0x1e40100)
         h.keypad.down("MENU")
@@ -537,7 +531,6 @@ class Trial(RadioTest):
         self.assertFalse(h.int_flash.writes or h.ext_flash.writes)
 
     def test_diagnostics_and_menu(self):
-        cable = cable_tool()
         image=trial_image()
         for stall in (None,1):
             h=dirty(image,address=0x1e40100,stall=stall,chord=True)
