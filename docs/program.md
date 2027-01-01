@@ -7,7 +7,10 @@ allocator, C library or background polling. The small memory helpers cover compi
 and clears. Calls to `memcmp` and `memmove` fail to link. So does 64-bit
 division that needs a runtime helper. Use ordinary functions and data.
 Do not use constructors or custom sections. The linker rejects constructor
-tables and sections the script does not list. Check `build/app.map` for placement.
+tables and sections the script does not list. The base reserves `.entry` and
+`.handoff` for recovery. If linking from a parent project, name each program
+object `*.program.o` so the linker can keep it out of the recovery prefix.
+Check `build/app.map` for placement.
 
 The program starts after the fixed [recovery prefix](startup.md#startup-and-memory).
 The `mm9pdy` base has only **88 bytes** left before the linker's 1 KiB reserve.

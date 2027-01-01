@@ -154,11 +154,12 @@ test-wire: build/app.bin build/synthetic.bin
 	python3 tests/guards.py Guards.test_wire Guards.test_exit
 test-crc: build/app.bin build/synthetic.bin
 	python3 tests/guards.py Guards.test_inner_crc
-# Compile real program objects and require the diagnostic for that section.
+# Compile a program and check the reason for rejection. Arguments are source,
+# label and optional diagnostic.
 define reject_section
 	@echo '$(1)' | $(CC) $(FLAGS) -x c -c - -o build/forbidden.program.o
 	@if $(LD) $(LINK_FLAGS) -T src/mini.ld $(BASE) build/forbidden.program.o -o build/forbidden.elf 2>build/forbidden.log; then exit 1; fi
-	@grep -Fq '($(2)) is being placed' build/forbidden.log || { cat build/forbidden.log; exit 1; }
+	@grep -Fq '$(or $(3),($(2)) is being placed)' build/forbidden.log || { cat build/forbidden.log; exit 1; }
 	@echo 'PASS linker rejected $(2)'
 endef
 test-link: build/app.bin
@@ -168,6 +169,20 @@ test-link: build/app.bin
 	$(call reject_section,void program(void) {} __attribute__((constructor)) void init(void) { static volatile int x; x++; },.init_array)
 	$(call reject_section,void program(void) {} __attribute__((section(".custom_rw"))) int value = 1;,.custom_rw)
 	$(call reject_section,void program(void) {} __attribute__((section(".custom_ro"))) const int table[] = {1};,.custom_ro)
+	$(call reject_section,void program(void) {} __attribute__((section(".entry"))) const unsigned char x=42;,.entry,reserved recovery section)
+	$(call reject_section,void program(void) {} __attribute__((section(".handoff"))) const unsigned char x=42;,.handoff,reserved recovery section)
+	# A parent project links the base as a submodule with its own script and flags.
+	@mkdir -p build/parent/base/src build/parent/base/build build/parent/game build/parent/build/engine
+	@cp src/mini.ld build/parent/base/src/
+	@cp $(BASE) build/parent/base/build/
+	@echo 'zone_start = _bss_end; ASSERT(zone_start < 0x29d00, "no room for zone")' >build/parent/game/zone.ld
+	@echo 'void step(void); void program(void) { step(); }' | $(CC) $(FLAGS) -x c -c - -o build/parent/build/game.program.o
+	@echo 'extern unsigned char zone_start[]; void step(void) { *zone_start = 42; }' | \
+	    $(CC) $(FLAGS) -x c -c - -o build/parent/build/engine/step.program.o
+	@cd build/parent && $(abspath $(LD)) -O0 --threads=1 -T base/src/mini.ld -T game/zone.ld \
+	    $(addprefix base/,$(BASE)) build/game.program.o build/engine/step.program.o -o build/game.elf
+	@$(COPY) -O binary build/parent/build/game.elf build/parent/build/game.bin
+	@cmp -n 12288 build/app.bin build/parent/build/game.bin && echo 'PASS linker preserved parent build prefix'
 .PHONY: mutants-art test-art-guards test-stage-power
 test: test-art-guards test-stage-power
 test-art-guards test-stage-power: build/app.bin build/synthetic.bin
