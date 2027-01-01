@@ -13,7 +13,7 @@ What was chosen, why and when. The linked pages describe the behaviour.
 | 28 Dec 2026 | A watchdog or timer fault goes to update mode, never to the ROM or the program. | The cable needs no P33. Leaving for the ROM guaranteed there was no cable. |
 | 29 Dec 2026 | Probe the flash ID on PA13, then PD3, before any write. | Stock picks either from a byte whose source is unknown. |
 | 29 Dec 2026 | Open the memory protection before the first write, not at the jump. | A failure there then costs no write and the listener can retry. |
-| 30 Dec 2026 | The second timer must [prove itself](startup.md#the-shared-clock) before it counts wraps, and a stopped main timer must fall back. | An unchecked second timer could invent time, which broke updates and cut the reset consent short. |
+| 30 Dec 2026 | The second timer must [prove itself](startup.md#the-shared-clock) before it counts wraps, and a stopped main timer must fall back. | In fault tests an unchecked second timer invented time, which broke updates and cut the reset consent short. |
 | 31 Dec 2026 | Record a recovery prefix only after an update on a radio. | A build or an emulator pass cannot show that the receiver works. |
 | 1 Jan 2027 | MIT licence. | Easy to build on, and usable inside a GPL program. |
 | 1 Jan 2027 | [Releases](releasing.md) are source only. | An installable file holds stock bytes and a vendor loader. |

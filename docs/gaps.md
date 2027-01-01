@@ -21,7 +21,8 @@ What is missing or unproven, roughly in the order you would meet it. The
 - A radio with flash select on PD3. PA13 is probed first with PD3 undriven, so
   such a radio could be misread.
 - Power loss while the loader rewrites flash. Expect to need a programmer.
-- Long gaps between clock samples beyond the [tested cases](startup.md#the-shared-clock).
+- Two [clock faults](startup.md#the-shared-clock) that can add false time. Neither
+  has been seen.
 - Memory protection at entry from a caller, DMA cursor behaviour, what the mask
   ROM does to SPI0, electrical levels and RF silence.
 

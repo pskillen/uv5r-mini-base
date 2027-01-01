@@ -212,12 +212,12 @@ The emulator passed work that then failed, or would have failed, on a radio.
 
 - The flash select, the port R register bank and the watchdog over hand-over
   were wiring assumptions taken from the model. The timers were modelled as
-  32-bit. Each was wrong on the radio. Make the model reproduce a radio
+  32-bit. Each was wrong. Make the model reproduce a radio
   symptom before fixing it.
 - Review found the model too kind: the host changed baud at once, the DMA
   pointer always reset, frames arrived whole, transmit completed at once, the
-  flash was never busy and the watchdog never expired. Each let a real fault
-  pass. Add the pessimistic behaviour to the model and test against it.
+  flash was never busy and the watchdog never expired. Each could hide a real
+  fault. Add the pessimistic behaviour to the model and test against it.
 - Give paired timers different phases, and try both terminal-count rules.
 - A passing install chain checks formats, write ranges and hand-over logic.
   It proves nothing about the mask ROM or the electronics.
