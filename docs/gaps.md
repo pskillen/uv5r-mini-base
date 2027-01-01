@@ -11,10 +11,10 @@ What is missing or unproven, roughly in the order you would meet it. The
 
 ## Not shown on a radio
 
-- Entering update mode by holding PTT-A and `=` on an installed base. No result
-  was recorded. Do not assume a way back from a bad program until you have
-  tried it.
-- Recovery from a hung program. The watchdog period is unmeasured.
+- A way back from a crashed or hung program. The one completed update is
+  inferred to have started from PTT-A and `=` at power-on with a healthy demo
+  installed, as the demo has no other way in. It has not been tried after a
+  crash. The watchdog period is unmeasured.
 - Settings and FM presets surviving an update.
 - An update at 115200 baud.
 - The `plain` build. Its recovery prefix is not recorded.
@@ -30,7 +30,7 @@ What is missing or unproven, roughly in the order you would meet it. The
 
 - Connect the cable after switching on. With the radio off and the cable in,
   key presses once restarted an update screen repeatedly. That was another
-  firmware's, and the base has not been tried this way.
+  firmware's, and the base has no recorded result.
 
 ## Missing tests
 
@@ -38,3 +38,5 @@ What is missing or unproven, roughly in the order you would meet it. The
 - A case showing that the emulator's P33 bank check can fail.
 - A flash ID with capacity above 1 MiB, which recovery should refuse.
 - `mini_rows` failing part way on a display control fault.
+- IPMASK held at 6 during the protection writes before staging.
+- The last release of the flash protection lock failing.
