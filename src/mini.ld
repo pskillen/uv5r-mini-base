@@ -7,7 +7,7 @@ ASSERT(slot_base >= 0x1e00100 && (slot_base & 3) == 0, "bad XIP base")
 ASSERT(slot_end <= 0x1e77bc8 && slot_size > 0x3000, "bad XIP slot")
 SECTIONS {
   .base slot_base : {
-    KEEP(*(.entry))
+    KEEP(*(EXCLUDE_FILE (*program.o) .entry))
     . = ALIGN(4);
     _boot_chord = .;
     LONG(DEFINED(trial_direct) ? 0 : 1)
@@ -15,9 +15,12 @@ SECTIONS {
     . = ALIGN(4);
   }
   .ramcode 0x2000100 : AT(ADDR(.base) + SIZEOF(.base)) {
-    *(.handoff)
+    *(EXCLUDE_FILE (*program.o) .handoff)
     *flash.o(.text .text.* .rodata .rodata.*)
   }
+  /* Refuse these inputs even when the parent link allows orphan sections. */
+  .reserved 0 (NOLOAD) : { KEEP(*program.o(.entry .handoff)) }
+  ASSERT(SIZEOF(.reserved) == 0, "reserved recovery section in program: .entry or .handoff")
   _ram_image = LOADADDR(.ramcode);
   _ram_end = 0x100 + SIZEOF(.ramcode);
   ASSERT(_ram_end <= 0x1000, "RAM driver too large")
