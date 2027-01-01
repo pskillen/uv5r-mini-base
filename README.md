@@ -61,6 +61,9 @@ make -j4 test-public PI32V2_LLVM=/opt/pi32v2/bin \
     CPU_EMU="$HOME/src/pi32v2-emu" MINI_EMU="$HOME/src/uv5rmini-emu"
 ```
 
+GitHub runs `make test-public` and `make sizes` in both themes on every pull request
+and every push to `main`. The private tests only run locally.
+
 The public groups are `test-link`, `test-public-display`, `test-public-board`,
 `test-public-art`, `test-public-clock`, `test-clock-trial`, `test-gap`,
 `test-gap-degraded` and `test-trust-report`. Public mutation groups are
