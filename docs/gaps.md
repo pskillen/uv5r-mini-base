@@ -39,4 +39,4 @@ What is missing or unproven, roughly in the order you would meet it. The
 - A flash ID with capacity above 1 MiB, which recovery should refuse.
 - `mini_rows` failing part way on a display control fault.
 - IPMASK held at 6 during the protection writes before staging.
-- The last release of the flash protection lock failing.
+- The last release of the memory protection lock failing.

@@ -9,7 +9,7 @@ What was chosen, why and when. The linked pages describe the behaviour.
 | 28 Dec 2026 | Keep the inherited bus clock instead of copying stock's clock setup. | Fewer changes, and it matched the timer rate measured on a radio. Stock's dividers do not apply. |
 | 28 Dec 2026 | The callsign artwork is a theme. `plain` is the default. | Other people should not build a radio that shows the owner's callsign. |
 | 28 Dec 2026 | Hold power on during recovery, although stock's update mode releases it. | A released hold could drop the radio mid-update. The cost is that only polling can switch it off. |
-| 28 Dec 2026 | Refuse an update when the only settings copy is damaged, with a [held-key override](update.md#settings) that needs no earlier refusal. | The copy may be the only one, so it is not discarded unasked. Settings are minor or regenerated, though, and losing cable recovery is worse. A refusal remembered in RAM died on power cycle. |
+| 28 Dec 2026 | Refuse an update when the only settings copy is damaged, with a [held-key override](update.md#settings) that needs no earlier refusal. | It is the only copy, so it is not discarded unasked. Settings are minor or regenerated, though, and losing cable recovery is worse. A refusal remembered in RAM died on power cycle. |
 | 28 Dec 2026 | A watchdog or timer fault found at start-up goes to update mode, not to the ROM or the program. | The cable needs no P33. Leaving for the ROM guaranteed there was no cable. |
 | 29 Dec 2026 | Probe the flash ID on PA13, then PD3, before any write. | Stock picks either from a byte whose source is unknown. |
 | 29 Dec 2026 | Open the memory protection before the first write, not at the jump. | A failure there then costs no write and the listener can retry. |
