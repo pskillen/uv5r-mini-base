@@ -28,13 +28,14 @@ Only that recovery prefix has completed an update on hardware. Read the
 | Task | Available with public dependencies? | Requirements |
 |---|---|---|
 | Build either theme, inspect sizes, run `make test-link` | Yes | Linux, GNU Make, Python 3 with Pillow and [PI32v2 LLVM 23.1.6-2](https://github.com/tidelands/pi32v2-llvm/releases/tag/pi32v2-23.1.6-2). The linker tests reject initialised recovery data, constructors and unlisted or reserved program sections. They also check that linking from a parent project preserves the prefix. |
-| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Includes 73 emulator and artwork tests, seven linker checks and a recovery prefix check. |
-| Run `make -j4 test`, the full `make -j4 mutants` or `make gallery` | No | The full suite adds the private cable host, synthetic stock layout, packing and independent image checks. The gallery uses captures from these tests. |
-| Pack, check or install a cable image | No | Packing requires the private scripts, exact NRF V0.27 stock, the packed L2 loader and the radio's key. Installation also needs a compatible updater and cable. |
+| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Includes emulator, cable, artwork, linker and recovery prefix checks. |
+| Run `make -j4 test`, the full `make -j4 mutants` or `make gallery` | No | The full suite adds the private host, settings recovery and installer tests. The gallery uses captures from these tests. |
+| [Make, check or send an update](docs/install.md) | Needs external inputs | Exact NRF V0.27 stock, the SDK bundle and a configured chip value. Sending needs pyserial and a cable. |
 
-We neither supply nor link to those private inputs. A successful build produces
-a raw program. It takes a separate [packing and verification step](docs/update.md#private-inputs)
-to make an installable update. Releases contain [source only](docs/releasing.md).
+After `make THEME=mm9pdy`, run `python3 tools/cable.py install build/app.bin --stock FILE`.
+**Read the [install guide](docs/install.md) first.** The sender has no radio trial yet.
+It refuses an unset chip value and unproven prefixes, including `plain`.
+Releases contain [source only](docs/releasing.md).
 
 ## Build and test
 
@@ -68,12 +69,13 @@ watchdog, timers and trial reports. A [synthetic update](docs/update.md#test-cov
 checks the receiver through staging and ROM entry, including refusals for a
 bad frame CRC, oversized entry, wrong radio layout or wrong loader. It also
 checks read retries, flash limits, page readback, the hand-off record and
-the first 12 KiB of each build. Only local private tests cover the owner's
-host, packing, full image checks, settings recovery and interrupted writes.
+the first 12 KiB of each build. Public tests make and check complete synthetic
+images and run the sender. Private tests add the owner's host, settings
+recovery and interrupted writes.
 GitHub runs neither the private suite nor the mutation groups.
 
 The public groups are `test-link`, `test-prefix`, `test-public-display` (also
-`test-display`), `test-public-board`, `test-quiet`, `test-public-guards`, `test-public-receiver`,
+`test-display`), `test-public-board`, `test-quiet`, `test-public-guards`, `test-public-receiver`, `test-public-cable`,
 `test-public-art`, `test-public-clock`, `test-clock-trial`, `test-gap`,
 `test-gap-degraded` and `test-trust-report`. Public mutation groups are
 `mutants-erase`, `mutants-receiver`, `mutants-trial`, `mutants-trust`, `mutants-gap`,

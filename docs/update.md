@@ -2,8 +2,8 @@
 
 One test radio completed an update through the `mm9pdy` receiver at 9600 baud,
 including flash writes, installer hand-over and a return to stock. See the
-[trial results and limits](trial.md#observed-on-a-radio). Packing requires
-[private inputs](#private-inputs) that a public clone lacks.
+[trial results and limits](trial.md#observed-on-a-radio). That trial used another host.
+See [install over a cable](install.md) for the public tool and its limits.
 
 ## Cable path
 
@@ -206,8 +206,11 @@ The receiver must reject a bad frame CRC, an oversized OTA entry, a directory
 mismatch and a changed loader with fresh CRCs. Run
 `make -j4 mutants-erase mutants-receiver` locally to plant nine faults.
 
+The public cable tests also rebuild the two patch stubs, make and check
+full synthetic images and run the sender through the compiled receiver to
+ROM. A stand-in handles installer requests, cut transfers and resume.
 Only the private suite adds the owner's cable host, complete 9600 baud
-transfers, packing and full image verification, settings bank selection,
+receiver transfers, settings bank selection,
 interrupted restore, reset consent, power cuts and a stand-in installer.
 Neither suite runs a real installer on a radio.
 
@@ -228,7 +231,7 @@ update on that theme. Check [the wider risks](trial.md#acceptance-before-sole-us
 before relying on it for recovery. Never use a
 trial image, synthetic loader build or emulator result for a radio pin.
 
-Pass `--theme plain` or `--theme mm9pdy` to require a specific theme. Without a
+For the lower-level `pack.py` and `check.py` only, pass `--theme plain` or `--theme mm9pdy` to require a specific theme. Without a
 selector either recorded digest can match. Once a digest is recorded, an unmatched
 prefix requires `--allow-prefix-change` on both pack and check, including the first
 test of a second theme. This flag leaves the prefix marked unproven and does not
@@ -242,10 +245,27 @@ The prefix holds startup, drivers, receiver and artwork. A change to any of them
 can mean a new radio trial. The offline private chain also tests
 stock as a target, so it checks image integrity separately from the base prefix.
 
+## Public image checks
+
+`tools/cable.py` has no prefix override. Only an exact return to stock can
+omit the base prefix. Before opening a port the tool checks both the
+selected file and the way back. L2 always rewrites the program, even if
+the directory matches. The flash payload starts at 0x1000 and ends at
+0x7C000 exclusive. A longer write could destroy a per-radio record.
+Only the program slot and two directory CRC pairs can differ from stock.
+The SDK bundle, extracted loader, unpacked code and finished L2 each have
+a SHA-256 pin. The SDK loader alone is unsafe for the Bluetooth identity.
+
+The sender checks each frame and echoes only reads that fit the file.
+Command 4 announces the installer write length. Command 3 reports the
+result. The same code can have different meanings before and after
+hand-off. See [if it stops](install.md#if-it-stops).
+
 ## Private inputs
 
-The image tools import private scripts from `OWNER_TOOLS`. The full tests
-also use these scripts with synthetic fixtures. The private set includes
+The public image tools work without private scripts. Existing callers can
+still set `OWNER_TOOLS` for the original extra checks. The full tests and
+`private_check.py` need those scripts. The private set includes
 `br23_crypt.py`, `br23_flash.py`, `br23_loader.py`, `br23_ufw.py`, `guard.py`,
 `base_builds.json`, `layout_facts.py`, `layouts.json`, `patches/patchbase.py`,
 `kplug_update.py`, `build.py`, `version_name.py`, `emu/spi.py` and `br23_synth.py`.
@@ -253,9 +273,10 @@ They are absent from the public source. Set `OWNER_TOOLS` to their directory
 to override the default given in the [README](../README.md).
 
 Use the matching, unmodified 1 MiB stock dump or the exact inert stock NRF V0.27 container.
-The private chain needs the full dump. Supply the current packed L2 file separately. The secret
-comes only from an already-open descriptor containing hexadecimal text. The commands below assume
-the paths are set in the environment. Each invocation opens a fresh descriptor.
+The private chain needs the full dump. These lower-level commands also
+take a packed L2 file. They use the chip value in `tools/chip.py` by
+default. The optional `--key-fd` reads hexadecimal text from an open
+descriptor instead. Each example opens a fresh descriptor.
 This example builds the theme with a recorded prefix. The inputs and output stay private.
 
 ```sh
