@@ -302,3 +302,8 @@ private := br23_crypt.py br23_flash.py br23_loader.py br23_ufw.py guard.py base_
            emu/spi.py br23_synth.py
 $(foreach file,$(private),$(call required,$(OWNER_TOOLS)/$(file),OWNER_TOOLS for private test support))
 endif
+
+.PHONY: test-public-cable
+test-public: test-public-cable
+test-public-cable: build/app.bin build/synthetic.bin build/test-trial.bin build/trial-synthetic.bin
+	PI32V2_LLVM="$(PI32V2_LLVM)" OWNER_TOOLS= python3 tests/cable_tool.py

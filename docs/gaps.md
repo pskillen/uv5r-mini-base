@@ -5,8 +5,11 @@ What is missing or unproven, roughly in the order you would meet it. The
 
 ## Installing
 
-- A public clone cannot install anything. Packing needs private scripts, exact
-  stock, the loader and the radio's key. We publish no cable sender.
+- The [cable tool](install.md) has no radio trial. It needs exact V0.27 stock,
+  the SDK bundle and a configured chip value. An unset value stops the tool.
+  The cable cannot identify the connected radio.
+- Baofeng does not publish the stock file. The third-party SDK copy has no
+  stated licence. Its availability and the real loader build need checking.
 
 ## What GitHub checks
 
@@ -15,7 +18,8 @@ What is missing or unproven, roughly in the order you would meet it. The
   through staging and ROM entry. It checks read retries, flash bounds,
   page readback and the hand-off record. It tests rejection of a bad frame
   CRC, an oversized entry, a different layout and a different loader.
-- Only the private suite runs the owner's host, packing and full image checks,
+- Public tests also build and check synthetic files, run the sender and test
+  resume with a stand-in installer. Only the private suite runs the owner's host,
   settings restore, interrupted writes and the simulated installer chain.
   Mutation groups run locally. No test here proves recovery on a radio.
 - The `mm9pdy` prefix can grow by only 88 bytes before the linker refuses.
