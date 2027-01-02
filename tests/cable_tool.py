@@ -14,6 +14,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+# Direct runs must use public checks even in a checkout with private support.
+os.environ["OWNER_TOOLS"] = ""
 from radio import APP, LOADER, ROOT, RadioTest, frame
 import cable
 import check
@@ -82,8 +84,18 @@ class Port:
     def __init__(self, incoming):
         self.incoming = iter(incoming)
         self.writes = []
+        self.events = []
         self.opened = self.closed = False
         self.in_waiting = 1
+
+    @property
+    def baudrate(self):
+        return self._baudrate
+
+    @baudrate.setter
+    def baudrate(self, rate):
+        self.events.append(("baud", rate))
+        self._baudrate = rate
 
     def open(self):
         assert not any((self.dtr, self.rts, self.xonxoff, self.dsrdtr, self.rtscts))
@@ -98,10 +110,14 @@ class Port:
     def write(self, data):
         assert self.opened and not self.closed
         self.writes.append((self.baudrate, data))
+        self.events.append(("write", self.baudrate, data))
         return len(data)
 
     def flush(self):
-        pass
+        self.events.append(("flush", self.baudrate))
+
+    def wait(self, seconds):
+        self.events.append(("wait", seconds))
 
 
 def installer():
@@ -188,6 +204,29 @@ class Cable(RadioTest):
     def test_restore(self):
         self.cli("restore")
         self.assertIn((19200, frame(2, request(0x3200, 512)+BACK[0x3200:0x3400])), self.port.writes)
+
+    def test_no_answer(self):
+        self.out.write_bytes(IMAGE)
+        for start in ("open failed", "silent", "resume"):
+            with self.subTest(start=start):
+                self.serial.reset_mock()
+                self.port = self.serial.return_value = Port([b""])
+                if start == "open failed":
+                    self.port.open = Mock(side_effect=OSError(start))
+                args = ["send", self.out]
+                if start == "resume":
+                    args.append("--resume")
+                with patch("sender.time.monotonic", side_effect=[0, 0, 61]):
+                    log = self.cli(*args, expect=1)
+                self.assertTrue(self.port.closed)
+                self.assertEqual(self.port.writes, [(9600, frame(6, b""))] if start == "silent" else [])
+                if start == "resume":
+                    self.assertIn("--resume --port mock0", log)
+                    self.assertIn("partly erased", log)
+                else:
+                    self.assertNotIn("--resume", log)
+                    self.assertIn("Check the port and cable", log)
+                    self.assertIn("retry from UPDATE", log)
 
     def test_cut_and_resume(self):
         def cut():
@@ -386,24 +425,47 @@ class Cable(RadioTest):
 
 class Protocol(unittest.TestCase):
     def test_owner_tools(self):
+        # Give layout.py a disposable checkout root. Never probe the owner's folder.
         with tempfile.TemporaryDirectory(dir=ROOT/"build") as directory:
-            folder = Path(directory)
-            (folder/"br23_ufw.py").touch()
-            for path in (None, "", str(folder/"missing"), str(folder)):
-                env = os.environ.copy()
+            root = Path(directory)
+            tools = root/"tools"
+            tools.mkdir()
+            (tools/"layout.py").write_bytes((ROOT/"tools/layout.py").read_bytes())
+            default = root/"tmp/inputs/mm9pdy/tools"
+
+            def probe(value, expected):
+                env = dict(os.environ, PYTHONPATH=str(ROOT/"tools"))
                 env.pop("OWNER_TOOLS", None)
-                if path is not None:
-                    env["OWNER_TOOLS"] = path
-                with self.subTest(path=path):
+                if value is not None:
+                    env["OWNER_TOOLS"] = str(value)
+                with self.subTest(value=value, expected=expected):
                     run = subprocess.run([sys.executable, "-B", "-c", "import layout; print(layout.PRIVATE)"],
-                                         env=env, cwd=ROOT/"tools", capture_output=True, text=True)
-                    if path:
+                                         env=env, cwd=tools, capture_output=True, text=True)
+                    if expected is None:
                         self.assertNotEqual(run.returncode, 0)
                         self.assertIn("OWNER_TOOLS", run.stderr)
-                        self.assertIn(path, run.stderr)
+                        self.assertIn(str(value or default), run.stderr)
                     else:
                         self.assertEqual(run.returncode, 0, run.stderr)
-                        self.assertEqual(run.stdout.strip(), "False")
+                        self.assertEqual(run.stdout.strip(), str(expected))
+
+            probe(None, False)
+            default.mkdir(parents=True)
+            (default/"br23_ufw.py").write_text("Fail = Refused = ValueError")
+            probe(None, None)
+            probe(default, None)
+            probe("", False)
+            for name in ("br23_crypt.py", "br23_flash.py", "br23_loader.py", "base_builds.json",
+                         "layout_facts.py", "layouts.json", "patches/patchbase.py", "kplug_update.py",
+                         "build.py", "version_name.py", "emu/spi.py", "br23_synth.py"):
+                path = default/name
+                path.parent.mkdir(exist_ok=True)
+                path.touch()
+            (default/"guard.py").write_text("GuardError = ValueError")
+            probe(None, True)
+            probe("", False)
+            probe(default, True)
+            probe(root/"missing", None)
 
     def test_truncated_prefix(self):
         for n in (7, 8, 9):
@@ -492,8 +554,14 @@ class Protocol(unittest.TestCase):
         for resume in (False, True):
             port = Port(radio[1+len(receiver):] if resume else radio)
             port.baudrate, port.opened = 9600, True
-            self.assertTrue(sender.transfer(port, sender.Session(IMAGE, resume=resume))[0])
-            self.assertEqual(port.writes, expected[2+len(receiver):] if resume else expected)
+            with self.subTest(resume=resume), patch("sender.time.sleep", port.wait):
+                self.assertTrue(sender.transfer(port, sender.Session(IMAGE, resume=resume))[0])
+                self.assertEqual(port.writes, expected[2+len(receiver):] if resume else expected)
+                reply = frame(1, FAST)
+                start = port.events.index(("write", 9600, reply))
+                self.assertEqual(port.events[start+1:start+5], [
+                    ("flush", 9600), ("wait", len(reply)*10/9600 + 0.02),
+                    ("baud", 19200), ("write", 19200, reply)])
 
     def test_bad_requests(self):
         session = sender.Session(IMAGE, resume=True)

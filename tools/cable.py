@@ -117,6 +117,8 @@ def send(args, image, saved, restore):
             status = 1
             message += f" Port close failed ({str(exc) or 'interrupted'})."
     print(message)
+    if session.phase == "ping":
+        return status
     if session.result is None or (session.result in (0x86, 0x87, 0x88) and session.phase != "receiver"):
         print(f"If the installer restarts, resume only this file: {identity}")
         print(shlex.join(["python3", "tools/cable.py", "send", str(saved), "--stock", str(args.stock),
