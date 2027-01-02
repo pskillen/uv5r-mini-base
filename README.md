@@ -28,7 +28,8 @@ Only that recovery prefix has completed an update on hardware. Read the
 | Task | Available with public dependencies? | Requirements |
 |---|---|---|
 | Build either theme, inspect sizes, run `make test-link` | Yes | Linux, GNU Make, Python 3 with Pillow and [PI32v2 LLVM 23.1.6-2](https://github.com/tidelands/pi32v2-llvm/releases/tag/pi32v2-23.1.6-2). The linker tests reject initialised recovery data, constructors and unlisted or reserved program sections. They also check that linking from a parent project preserves the prefix. |
-| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Checks the demo, multi-file programs, cable tool, optional libraries, sizes, recovery prefix and parent link. |
+| [Preview a program](docs/program.md#preview-the-screen) with `make preview` | Yes | Add Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Writes PNGs under `build/preview/`. |
+| Run `make -j4 test-public` | Yes | Same requirements as preview. Checks the demo, preview, multi-file programs, cable tool, optional libraries, sizes, recovery prefix and parent link. |
 | Run `make -j4 test`, the full `make -j4 mutants` or `make gallery` | No | The full suite adds the private host, settings recovery and installer tests. The gallery uses captures from these tests. |
 | [Make, check or send an update](docs/install.md) | Needs external inputs | Exact NRF V0.27 stock and the SDK bundle. Sending needs pyserial and a cable. |
 
@@ -80,7 +81,7 @@ images and run the sender. Private tests add the owner's host, settings
 recovery and interrupted writes.
 GitHub runs neither the private suite nor the mutation groups.
 
-The public groups are `test-modules`, `test-link`, `test-prefix`, `test-public-display` (also
+The public groups are `test-modules`, `test-link`, `test-prefix`, `test-public-preview`, `test-public-display` (also
 `test-display`), `test-public-board`, `test-quiet`, `test-public-guards`, `test-public-receiver`, `test-public-cable`,
 `test-public-art`, `test-public-clock`, `test-clock-trial`, `test-gap`,
 `test-gap-degraded` and `test-trust-report`. Public mutation groups are

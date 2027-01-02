@@ -22,12 +22,15 @@ override app_files := build/app.bin build/app.elf
 # Replace the checkout path before splitting goals, since it can contain spaces.
 override other_goals := $(filter-out $(app_files),$(subst $(CURDIR)/,./,$(MAKECMDGOALS)))
 override aliases := $(filter $(app_files),$(subst $(CURDIR)/,,$(abspath $(other_goals))))
-ifneq ($(filter all sizes $(app_files),$(build_goals))$(checks)$(aliases),)
+ifneq ($(filter all sizes preview $(app_files),$(build_goals))$(checks)$(aliases),)
 override flags := $(firstword -$(MAKEFLAGS))
 ifneq ($(or $(findstring n,$(flags)),$(findstring q,$(flags)),$(findstring t,$(flags))),)
 .PHONY: build/app.bin # Keep -t from touching or creating the published file.
 else
 $(shell rm -f build/app.bin)
+ifneq ($(filter preview,$(build_goals)),)
+$(shell rm -f build/preview/*.png)
+endif
 ifeq ($(aliases),)
 $(if $(findstring i,$(flags)),$(error Cannot build the app with -i (--ignore-errors)))
 endif
@@ -57,6 +60,11 @@ CORE := build/entry.o build/board.o build/lcd.o build/update.o build/flash.o bui
 BASE := $(CORE) build/art-$(THEME).o
 .PHONY: test-9600 all test test-display test-update test-images sizes FORCE
 all: build/app.bin
+.PHONY: preview test-public-preview
+preview: build/app.bin
+	@OWNER_TOOLS= python3 tools/preview.py "$$KEYS"
+test-public-preview: build/app.bin
+	python3 tests/preview.py
 include mk/modules.mk
 .PHONY: modules
 modules:
@@ -301,7 +309,7 @@ test: test-prefix test-public-receiver
 test-modules: build/app.bin
 	python3 tests/modules.py
 test-public: override export OWNER_TOOLS :=
-test-public: test-modules test-public-guards test-public-receiver test-link test-public-display \
+test-public: test-public-preview test-modules test-public-guards test-public-receiver test-link test-public-display \
              test-public-board test-public-clock test-public-art \
              test-clock-trial test-gap test-gap-degraded test-trust-report
 test-prefix test-public: build/app.bin
@@ -323,7 +331,7 @@ test-public-art: build/app.bin build/screen-mm9pdy.bin build/screen-plain.bin
 	python3 tests/artwork.py Branded.test_art_budget Branded.test_stall_at_last_pixel Plain.test_art_budget Plain.test_anonymous_default
 
 # Check paths once, including when running an individual group.
-ifneq ($(filter-out test-link test-prefix,$(checks)),)
+ifneq ($(filter-out test-link test-prefix,$(checks))$(filter preview,$(build_goals)),)
 $(call required,$(CPU_EMU)/pi32v2_emu/__init__.py,CPU_EMU)
 $(call required,$(MINI_EMU)/uv5rmini_emu/__init__.py,MINI_EMU)
 ifeq ($(shell command -v cc),)
