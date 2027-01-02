@@ -2,6 +2,7 @@
 """Exercise the public build in its own tree, even under make -j test-public."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 
@@ -40,7 +41,7 @@ def exercise(app):
 
 
 with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
-    work = Path(directory) / "base"
+    work = Path(directory) / "has space#and[brackets]"
     work.mkdir()
     image = work / "build/app.bin"
     env = dict(os.environ, MAKEFLAGS="", MAKELEVEL="0")
@@ -51,13 +52,25 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
     (work / "mk/modules.mk").symlink_to(ROOT / "tests/modules/modules.mk")
     run()
     assert image.read_bytes() == APP
+    os.utime(image, (1, 1))
+    mtime = image.stat().st_mtime_ns
     for flag in ("-q", "--question", "-kt", "--touch", "-n"):
         run(flag, "all", status=int(flag in ("-q", "--question")))
+        assert "Use build/app.bin" in run(flag, "build//app.bin", status=2)
         assert image.read_bytes() == APP, flag
+        assert image.stat().st_mtime_ns == mtime, flag
     for target in ("build/synthetic.o", "build/board.o", "build/test-trial.bin"):
         run(target)
         assert image.read_bytes() == APP, target
     other = "mm9pdy" if env["THEME"] == "plain" else "plain"
+    run("test-faults", "PI32V2_LLVM=/bad", error="Missing /bad/clang")
+    run("-t", "all")
+    assert not image.exists()
+    for goals in (("build//app.bin",), ("all", "build/./app.bin"), (str(image),),
+                  ("build//app.elf",), (str(image.with_suffix(".elf")),)):
+        image.write_bytes(APP)
+        run(*goals, "PROGRAM=tests/call.c", error=f"Use build/app{Path(goals[-1]).suffix}")
+    run()
     run("test-prefix", f"THEME={other}", "COPY=false", error="build/app.bin")
     run()
     run("MODULES=absent", error="Unknown module: absent")
@@ -65,12 +78,16 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
 
     run("PROGRAM=tests/call.c")
     call = image.read_bytes()
+    assert call != APP
+    run("./build/app.bin", "PROGRAM=tests/call.c")
+    assert image.read_bytes() == call
     run("-i", "PROGRAM=tests/call.c tests/crash.c", error="Cannot build the app with -i")
     run("-i", "checks=", "test-public-cable", "PI32V2_LLVM=/bad", error="Cannot build the app with -i")
     run("LIB=tests", "PROGRAM=$(LIB)/call.c")
     assert image.read_bytes() == call
 
     (work / "a1.c").write_text("void program(void) {}")
+    run("PROGRAM=a1.c", both)
     for name in ("a[1].c", "./-demo.c", "a(b).c", "a#b.c", "a:b.c"):
         (work / name).write_text("void program(void) {} int different = 1;")
         error = f"Unsupported source path: {name}"
@@ -81,7 +98,10 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
     header = work.parent / "value.h"
     external.write_text('#include "value.h"\nint value = VALUE; void program(void) {}\n')
     header.write_text("#define VALUE 1\n")
+    # Keep testing an absolute source when the checkout has a supported spelling.
     single = f"PROGRAM={external}"
+    if not re.fullmatch(r"[a-zA-Z0-9._+/-]+", str(external)):
+        single = "PROGRAM=../main.c"
     run(single)
     minimal = image.read_bytes()
     run(single, both)
@@ -126,6 +146,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
     run(both, "left_requires=missing", error="Unknown module: left missing")
     run(both, "colour_requires=left", error="Module cycle: left colour left")
     run(both, "right_sources=tests/modules/./left.c", error="belongs to both left and right")
+    (work / "alias.c").symlink_to("tests/modules/left.c")
+    run(both, "right_sources=alias.c", error="belongs to both left and right")
     run("test-prefix", pair, error="Tests require PROGRAM=demo/main.c")
     run("test-public", both, error="empty MODULES")
 print("PASS multi-file programs, module selection, sizes, recovery and failed builds")
