@@ -5,11 +5,10 @@ What is missing or unproven, roughly in the order you would meet it. The
 
 ## Installing
 
-- The [cable tool](install.md) has no radio trial. It needs exact V0.27 stock,
-  the SDK bundle and a configured chip value. An unset value stops the tool.
-  The cable cannot identify the connected radio.
+- The [cable tool](install.md) has no radio trial. It needs exact V0.27 stock
+  and the SDK bundle. The cable cannot identify the connected radio.
 - Baofeng does not publish the stock file. The third-party SDK copy has no
-  stated licence. Its availability and the real loader build need checking.
+  stated licence, and could disappear.
 
 ## What GitHub checks
 
