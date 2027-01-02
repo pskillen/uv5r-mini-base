@@ -116,6 +116,96 @@ immediately releases any held matrix keys in its column. Each stays
 blocked until it has been seen up for 15 ms with the column readable.
 PTT inputs are independent.
 
+## Drawing in steps
+
+Save this as `tokens.c` and run
+`make preview PROGRAM=tokens.c MODULES="input font sprites" KEYS=my_keys.txt`.
+UP adds a token and DOWN takes one away, wrapping at 00 and 99. The first
+picture needs the whole screen. After that only the two digits change.
+
+```c
+#include "mini/input.h"
+#include "mini/font.h"
+#include "mini/sprites.h"
+
+static const mini_rect digits = {62, 56, 26, 14};
+
+static void paint(mini_canvas *c, void *view) {
+    static const uint16_t palette[16] = {0, 0xfe80, 0xffff, 0x0000};
+    static const uint8_t token[] = {
+        0x00,0x01,0x11,0x11,0x00,0x00,
+        0x00,0x12,0x21,0x11,0x10,0x00,
+        0x01,0x21,0x11,0x11,0x11,0x00,
+        0x12,0x11,0x13,0x11,0x11,0x10,
+        0x12,0x11,0x13,0x11,0x11,0x10,
+        0x11,0x11,0x13,0x11,0x11,0x10,
+        0x11,0x11,0x13,0x11,0x11,0x10,
+        0x11,0x11,0x13,0x11,0x11,0x10,
+        0x01,0x11,0x11,0x11,0x11,0x00,
+        0x00,0x11,0x11,0x11,0x10,0x00,
+        0x00,0x01,0x11,0x11,0x00,0x00
+    };
+    int n = *(int *)view;
+    char number[] = {'0' + n / 10, '0' + n % 10, 0};
+    int title = (128 - mini_width(&mini_poster, "Tokens", 2)) / 2;
+    mini_fill(c, c->bounds, 0x0253);
+    mini_text(c, title, 18, &mini_poster, "Tokens", 2, 0xfe80);
+    mini_outline(c, (mini_rect){24, 44, 80, 38}, 2, 0xffff);
+    mini_sprite(c, (mini_rect){40, 57, 11, 11}, token, sizeof token, palette);
+    mini_text(c, digits.x, digits.y, &mini_poster, number, 2, 0xffff);
+    mini_text(c, 30, 99, &mini_poster, "UP +   DOWN -", 1, 0xffff);
+}
+
+void program(void) {
+    static mini_changes changes;
+    static mini_input input;
+    int count = 0;
+    uint32_t up = 1u << UP, down = 1u << DOWN;
+    MINI_ASSERT(mini_lcd());
+    mini_mark(&changes, (mini_rect){0, 0, 128, 128});
+    bool lit = false;
+    for (;;) {
+        mini_poll();
+        uint32_t raw = mini_keys();
+        mini_key_frame keys = mini_input_step(&input, raw, mini_ticks(), up | down);
+        uint32_t move = (keys.pressed | keys.repeated) & (up | down);
+        if (move == up || move == down) {
+            count = (count + (move == up ? 1 : 99)) % 100;
+            mini_mark(&changes, digits);
+        }
+        enum mini_result result = mini_step(&changes, paint, &count);
+        MINI_ASSERT(result != MINI_FAILED);
+        if (!lit && result == MINI_IDLE) {
+            mini_light(true);
+            lit = true;
+        }
+    }
+}
+```
+
+Zero-initialise `mini_changes` once. It includes 2 KiB of scratch pixels.
+`mini_mark` expands the pending span of each affected eight-row strip.
+Mark both old and new bounds when moving something. Each `mini_step` takes
+one pending strip in turn and returns `MINI_SENT`, `MINI_IDLE` when none
+remain, or `MINI_FAILED` with the span still pending. Paint every pixel
+from the current state, including the background. Keep paint short and
+leave the LCD and further steps to the loop. New marks survive painting.
+
+Use screen coordinates and native RGB565 words. For your own packed buffer
+use `mini_canvas_init(pixels, word_count, bounds)`. Rectangles give x, y,
+width and height. Invalid storage or off-screen bounds give an empty canvas.
+Drawing clips to it. To narrow the clip temporarily, copy the canvas by
+value and call `mini_clip` on the copy. Outlines sit inside the rectangle.
+Masks (one bit) and sprites (four bits) start each row on a new byte, high
+bits first. Zero leaves the background intact. Short pictures draw nothing.
+
+`font` brings in `text` and `draw`. Poster covers printable ASCII with
+capitals for lowercase, ▲ for `^` and ▼ for `~`. Other bytes draw as `?`.
+`mini_width` counts pixels including gaps between letters, capped at
+`INT_MAX`. Subtract it from the right edge for right alignment. Scale 2
+smooths corners as it draws. Other scales besides 1 and 2 give zero width
+and draw nothing. See [the font format](../include/mini/text.h).
+
 ## Writing the code
 
 There is no OS, allocator, C library or background polling. The small memory

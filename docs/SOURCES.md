@@ -63,6 +63,12 @@ injection. pi32v2.toml describes the interrupt gates, stack moves and RTI.
 
 ## Artwork and tables
 
+- The seven-row Poster letters, digits and marks in [font.c](../lib/font/font.c)
+  are original work for this project. They come from the owner's Poster
+  design study (`glyphs.py`, `POSTER`), with added ASCII punctuation.
+  The scale-two corner rule follows `Mask.double` in that study's `kit.py`.
+  The token sprite in the program guide was drawn for this example.
+
 - `demo/main.c` draws the mountains, sun and water from coordinates and colour
   arithmetic in `landscape`. The three-by-five glyphs in `demo/font.h` were drawn
   by hand for the demo and trial.
