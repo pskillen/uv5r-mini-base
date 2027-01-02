@@ -305,12 +305,16 @@ test-trust-report:
 # Recheck the published demo at the end of the public suite.
 .PHONY: test-prefix test-public-guards test-public-receiver
 test: test-prefix test-public-receiver
+.PHONY: test-public-input
+test-public-input: build/app.bin
+	python3 tests/input.py
+	python3 tests/input_preview.py
 .PHONY: test-modules
 test-modules: build/app.bin
 	python3 tests/modules.py
 test-public: override export OWNER_TOOLS :=
-test-public: test-public-preview test-modules test-public-guards test-public-receiver test-link test-public-display \
-             test-public-board test-public-clock test-public-art \
+test-public: test-public-input test-public-preview test-modules test-public-guards test-public-receiver test-link \
+             test-public-display test-public-board test-public-clock test-public-art \
              test-clock-trial test-gap test-gap-degraded test-trust-report
 test-prefix test-public: build/app.bin
 	python3 tests/prefix.py $(THEME)

@@ -51,8 +51,8 @@ Please use `plain` or your own design for your builds.
 To [build your own program](docs/program.md), give Make one or more C files.
 Define `void program(void)` once. For example, run
 `make sizes PROGRAM="main.c view.c"`. Add `MODULES="x y"` to link libraries
-listed by `make modules`. The public list is empty for now. Each build checks
-the first 12 KiB before it publishes `build/app.bin`.
+listed by `make modules`. Use `MODULES=input` for [key events](docs/program.md#key-events).
+Each build checks the first 12 KiB before it publishes `build/app.bin`.
 
 The tests use two GPL-3.0 emulators by path. Neither is bundled.
 
@@ -81,9 +81,9 @@ images and run the sender. Private tests add the owner's host, settings
 recovery and interrupted writes.
 GitHub runs neither the private suite nor the mutation groups.
 
-The public groups are `test-modules`, `test-link`, `test-prefix`, `test-public-preview`, `test-public-display` (also
-`test-display`), `test-public-board`, `test-quiet`, `test-public-guards`, `test-public-receiver`, `test-public-cable`,
-`test-public-art`, `test-public-clock`, `test-clock-trial`, `test-gap`,
+The public groups are `test-public-input`, `test-modules`, `test-link`, `test-prefix`, `test-public-preview`,
+`test-public-display` (also `test-display`), `test-public-board`, `test-quiet`, `test-public-guards`, `test-public-receiver`,
+`test-public-cable`, `test-public-art`, `test-public-clock`, `test-clock-trial`, `test-gap`,
 `test-gap-degraded` and `test-trust-report`. Public mutation groups are
 `mutants-erase`, `mutants-receiver`, `mutants-trial`, `mutants-trust`, `mutants-gap`,
 `mutants-gap-degraded`, `mutants-trust-report`,

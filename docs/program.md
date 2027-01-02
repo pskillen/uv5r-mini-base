@@ -11,13 +11,13 @@ make sizes PROGRAM="main.c view/main.c"
 make modules
 ```
 
-`make modules` lists optional libraries and their dependencies. The public
-list is empty. To add a library named `meter`, put its files in your tree
+`make modules` lists optional libraries and their dependencies. To add
+a library named `meter`, put its public header in `include/mini/meter.h`
 and add these lines to [mk/modules.mk](../mk/modules.mk).
 
 ```make
 available_modules += meter
-meter_sources := lib/meter.c
+meter_sources := lib/meter/meter.c
 meter_help := Draw the signal meter
 ```
 
@@ -65,6 +65,56 @@ hash is the key.
 
 The preview stops without pictures if the program crashes, enters recovery,
 switches off or leaves the backlight off for the first two seconds.
+
+## Key events
+
+Save this as `dots.c` and use the `my_keys.txt` script above with
+`make preview PROGRAM=dots.c MODULES=input KEYS=my_keys.txt`.
+Each UP press or repeat draws a dot. After 128 dots the colour switches
+between white and black.
+
+```c
+#include "mini/input.h"
+
+void program(void) {
+    static mini_input input;
+    uint16_t colour = 0xffff;
+    unsigned x = 0;
+    uint32_t up = 1u << UP;
+    MINI_ASSERT(mini_lcd());
+    mini_light(true);
+    for (;;) {
+        uint32_t raw = mini_keys();
+        mini_key_frame keys = mini_input_step(&input, raw, mini_ticks(), up);
+        if ((keys.pressed | keys.repeated) & up) {
+            MINI_ASSERT(mini_draw(x, 64, 1, 1, &colour));
+            x = (x + 1) % MINI_WIDTH;
+            if (!x) colour ^= 0xffff;
+        }
+        mini_delay(2);
+    }
+}
+```
+
+Zero-initialise one `mini_input` and keep it across calls. Each frame uses
+one bit per `enum mini_key`. `held` is the current debounced mask. `pressed`,
+`released` and `repeated` last one call. Two matching samples at least 15 ms
+apart with no change between them confirm a press or release independently
+for each key. A slow loop can miss a tap entirely or see it only once.
+With regular 20 ms scans even a tap just under 40 ms can be missed.
+Pass the unsigned `mini_ticks()` value directly, including across rollover.
+
+The last argument enables repeat for a lone fresh press. The first pulse
+comes 400 ms after confirmation, then 90 ms after each pulse, at most one
+per call. Release, another press or losing eligibility cancels repeat until
+a fresh press. Pass zero to disable it.
+
+On a screen change, read `raw = mini_keys()` and call
+`mini_input_reset(&input, raw, mini_ticks())`. Down or settling keys need a
+clean release and fresh press, as do keys down at startup. A direct key
+immediately releases any held matrix keys in its column. Each stays
+blocked until it has been seen up for 15 ms with the column readable.
+PTT inputs are independent.
 
 ## Writing the code
 
@@ -119,7 +169,8 @@ void program(void) {
   SPI1 uses the PB0–2 group, CON 0xB9 and BAUD 5. The software path assumes PB0 clock and PB1 data.
 - `mini_keys()` returns a bit mask, including both PTT inputs. `mini_name(k)` takes a bit index.
   The side key marked `=` is SK1 in the emulator, and CENTRE is SK2. Inputs are raw.
-  A direct key grounds its column, masking matrix keys on that column. Debounce in the program.
+  A direct key grounds its column, masking matrix keys on that column.
+  For debouncing, use [key events](#key-events).
 - `mini_ticks()` returns a 375 kHz unsigned count modulo 2³². Subtract unsigned
   samples for elapsed time over intervals shorter than 2³² ticks. Leave Timers
   0, 1 and 2 to the base. The [paired clock](startup.md#the-shared-clock)
