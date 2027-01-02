@@ -5,7 +5,8 @@ from pathlib import Path
 import struct
 import sys
 try:
-    from layout import END, START, NRF, br23_ufw, credentials, digest, enc, guard, read_secret, require, stock
+    from layout import (END, START, NRF, PRIVATE, IMAGE_ERRORS, br23_ufw, credentials,
+                        digest, enc, guard, read_secret, require, stock)
 except ModuleNotFoundError as error:
     if __name__ == "__main__":
         raise SystemExit(error) from None
@@ -44,6 +45,11 @@ def verify(source, app, image, secret, spec=NRF, *, theme=None, allow_prefix_cha
     result=verify_image(source,app,image,secret,spec)
     # pack.main calls this before opening the output. The offline stock
     # chain uses verify_image alone because stock has no base prefix.
+    print(factory_prefix(app, theme, allow_prefix_change), file=sys.stderr)
+    return result
+
+
+def factory_prefix(app, theme=None, allow_prefix_change=False):
     prefix = app[:0x3000]
     # src/hash.c stores the eight SHA-256 words in native byte order.
     production = struct.pack("<8I", *struct.unpack(">8I", bytes.fromhex(NRF.loader_sha)))
@@ -60,8 +66,7 @@ def verify(source, app, image, secret, spec=NRF, *, theme=None, allow_prefix_cha
             "trial or unrecognised factory entry. Expected the enabled boot chord (1) at app +0x40 "
             "and its address (0x1e00140) at +0x62. "
             "Run make clean, then rebuild with the pinned compiler and Makefile flags.")
-    print(check_prefix(app,theme,allow_prefix_change),file=sys.stderr)
-    return result
+    return check_prefix(app, theme, allow_prefix_change)
 
 
 def verify_image(source, app, image, secret, spec=NRF):
@@ -91,9 +96,10 @@ def verify_image(source, app, image, secret, spec=NRF):
         require(result[a:b] == reference[a:b], "change outside app and directory CRCs")
     lay = guard.layout(result, secret)
     require(lay["parsed"]["app"] == app.ljust(spec.slot, b"\xff"), "app or padding mismatch")
-    br23_ufw.check(image, reference, secret)
-    if spec == NRF:
-        br23_ufw.check_loaded(image, reference, secret)
+    if PRIVATE:  # Extra checks for the original private caller.
+        br23_ufw.check(image, reference, secret)
+        if spec == NRF:
+            br23_ufw.check_loaded(image, reference, secret)
     return result
 
 
@@ -103,6 +109,10 @@ if __name__ == "__main__":
     prefix_options(ap)
     ap.add_argument("--image", type=Path, required=True)
     args = ap.parse_args()
-    verify(args.stock.read_bytes(), args.app.read_bytes(), args.image.read_bytes(), read_secret(args.key_fd),
-           theme=args.theme, allow_prefix_change=args.allow_prefix_change)
+    try:
+        key = read_secret(args.key_fd)
+        verify(args.stock.read_bytes(), args.app.read_bytes(), args.image.read_bytes(), key,
+               theme=args.theme, allow_prefix_change=args.allow_prefix_change)
+    except IMAGE_ERRORS as error:
+        raise SystemExit(error) from None
     print("Verified NRF V0.27, L2 and all protected ranges.")

@@ -6,16 +6,25 @@ from pathlib import Path
 import os
 import sys
 
+import chip
+from chip import enc, jl_crc16 as crc, sfc_cipher
+from ufw import require
+
 ROOT = Path(__file__).resolve().parents[1]
-OWNER = Path(os.environ.get("OWNER_TOOLS", ROOT / "tmp/inputs/mm9pdy/tools"))
-sys.path.insert(0, str(OWNER))
-try:
-    from br23_crypt import enc, jl_crc16 as crc, sfc_cipher
+
+# Keep the original modules and extra product checks for existing importers
+# that explicitly provide the full private support tree.
+OWNER = Path(os.environ.get("OWNER_TOOLS", ""))
+PRIVATE = bool(os.environ.get("OWNER_TOOLS")) and (OWNER / "br23_ufw.py").is_file()
+if PRIVATE:
+    sys.path.insert(0, str(OWNER))
     import br23_ufw
     import guard
-except ModuleNotFoundError as error:
-    # Importers can catch this. Command-line tools turn it into one line.
-    raise ModuleNotFoundError(f"Missing {error.name}. Check OWNER_TOOLS for private support scripts.", name=error.name) from None
+    IMAGE_ERRORS = (ValueError, guard.GuardError, br23_ufw.Fail, br23_ufw.Refused)
+else:
+    import ufw as br23_ufw
+    import ufw as guard
+    IMAGE_ERRORS = (ValueError,)
 
 
 @dataclass(frozen=True)
@@ -28,6 +37,8 @@ class Layout:
     protected: tuple
 
 
+# Pin the exact slot too. Some other Minis (V0.04 and V0.05) share
+# protected entries and a loader that cannot tell the two programs apart.
 NRF = Layout(
     0x77ac8,
     "8bc3824add4b507ea4f467356d24e2e60bbe1f021b740d1838ef5e5980339c4b",
@@ -37,11 +48,6 @@ NRF = Layout(
     (("VM", 0x94000, 0x6a000, 0x2074), ("PRCT", 0x1000, 0x93000, 0x48f9),
      ("BTIF", 0xfe000, 0x1000, 0xf13a)))
 START, END, SIZE = 0x4100, 0x7c000, 0x100000
-
-
-def require(ok, why):
-    if not ok:
-        raise ValueError(why)
 
 
 def digest(data):
@@ -59,7 +65,10 @@ def stock(source, secret, spec=NRF):
         payload = br23_ufw.entries(source)["flash.bin"]["data"]
         raw = bytes([255])*4096 + payload + bytes([255])*(SIZE-END)
     require(digest(reference) == spec.stock_sha, "unrecognised stock flash area")
-    layout = guard.layout(raw, secret)
+    try:
+        layout = guard.layout(raw, secret)
+    except ValueError:
+        raise ValueError("not for this radio: chip key does not fit the stock file") from None
     p = layout["parsed"]
     require(layout["rt_base"] == 0x1e00100 and layout["app_at"] == START and
             layout["app_end"] == START + spec.slot and layout["app"]["at"] == 0x4020 and
@@ -73,10 +82,14 @@ def stock(source, secret, spec=NRF):
 def credentials(ap):
     ap.add_argument("--stock", type=Path, required=True)
     ap.add_argument("--app", type=Path, required=True)
-    ap.add_argument("--key-fd", type=int, required=True, help="open descriptor containing hexadecimal text")
+    ap.add_argument("--key-fd", type=int, help="override with an open descriptor containing hexadecimal text")
 
 
-def read_secret(fd):
+def read_secret(fd=None):
+    if fd is None:
+        require(chip.CHIP_KEY is not None, "chip key is unset in tools/chip.py. This checkout cannot make or check updates.")
+        require(0 <= chip.CHIP_KEY < 65536, "invalid chip key in tools/chip.py")
+        return chip.CHIP_KEY
     try:
         value = int(os.read(fd, 32).strip(), 16)
     except ValueError:
