@@ -1,8 +1,11 @@
 # Working here
 
 Keep UV-5R Mini base independent. Use the [source ledger](docs/SOURCES.md).
-Do not consult other firmware projects. Record new board evidence
-there before changing pin assignments.
+Do not consult other firmware projects, with two exceptions from the owner:
+a coordinator may send someone to read the owner's stock firmware notes for
+facts, never vendor code, and the owner's own code in the Doom port may be
+reused. Its engine is other people's GPL code. Record new board evidence in
+the ledger before changing pin assignments.
 
 Work offline. Never open devices or commit dumps, loader bytes or
 generated images. The chip key has one copy, in `tools/chip.py`. Refer to
