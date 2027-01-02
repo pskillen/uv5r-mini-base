@@ -102,7 +102,7 @@ class Session:
         if self.result is not None:
             return self.outcome()[1] + " Final acknowledgement uncertain."
         if self.phase == "ping":
-            return "No transfer confirmed. Check the port, cable and UPDATE screen."
+            return "No transfer confirmed. Check the port and cable, then retry from UPDATE."
         return PARTIAL + (" Check the screen. " + SETTINGS if self.phase == "handoff" else "")
 
     def outcome(self):

@@ -13,6 +13,9 @@ from ufw import require
 ROOT = Path(__file__).resolve().parents[1]
 
 OWNER = os.environ.get("OWNER_TOOLS")
+if OWNER is None:
+    default = ROOT / "tmp/inputs/mm9pdy/tools"
+    OWNER = str(default) if default.exists() else ""
 PRIVATE = bool(OWNER)
 if PRIVATE:
     # Same complete support tree as make test. A typo must never drop checks.

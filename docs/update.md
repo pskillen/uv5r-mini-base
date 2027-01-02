@@ -265,9 +265,10 @@ write. See [if it stops](install.md#if-it-stops).
 
 ## Private inputs
 
-Leave `OWNER_TOOLS` unset or empty for public image checks. A nonempty
-value must name the full folder for the original extra checks. The full tests and
-`private_check.py` need those scripts. The private set includes
+With `OWNER_TOOLS` unset, image checks use `tmp/inputs/mm9pdy/tools` if
+present and public checks otherwise. Set `OWNER_TOOLS=` to force public
+checks. A specified folder or an existing default must be complete.
+The full tests and `private_check.py` need the following scripts and data.
 `br23_crypt.py`, `br23_flash.py`, `br23_loader.py`, `br23_ufw.py`, `guard.py`,
 `base_builds.json`, `layout_facts.py`, `layouts.json`, `patches/patchbase.py`,
 `kplug_update.py`, `build.py`, `version_name.py`, `emu/spi.py` and `br23_synth.py`.

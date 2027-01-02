@@ -262,6 +262,7 @@ test-trust-report:
 # Run the digest check last so a broken guard reports the behavioural failure.
 .PHONY: test-prefix test-public-guards test-public-receiver
 test: test-prefix test-public-receiver
+test-public: override export OWNER_TOOLS :=
 test-public: test-public-guards test-public-receiver test-link test-public-display \
              test-public-board test-public-clock test-public-art \
              test-clock-trial test-gap test-gap-degraded test-trust-report
