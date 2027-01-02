@@ -1,12 +1,16 @@
 # SPDX-License-Identifier: MIT
-"""The Mini requests every slice. Only a normal start sends a ping."""
+"""The radio requests each slice. Only a normal start sends a ping."""
 import struct
 import time
 
-from layout import END, crc, require
+from layout import END, NRF, START, crc, require
 
 BAUD, DATA, RESULT, LENGTH, PING = 1, 2, 3, 4, 6
-AWAIT = 60  # seconds, including the installer's erase and the user's connection time
+RECEIVER, INSTALLER = 9600, 19200
+AWAIT = 60  # The longest pause in 32 real updates was 1.8 s.
+# File byte 512 maps to flash 0x1000. The OTA entry follows the flash payload.
+APP = 512 + START - 0x1000
+OTA = 512 + END - 0x1000
 
 
 def frame(cmd, data=b""):
@@ -15,121 +19,109 @@ def frame(cmd, data=b""):
 
 
 def frames(buf):
-    """Consume complete requests, keeping a partial frame for the next read."""
-    while len(buf) >= 4:
-        i = buf.find(b"\xaa\x55")
-        if i < 0:
-            del buf[:-1]
-            return
-        del buf[:i]
-        if len(buf) < 4:
-            return
-        n = int.from_bytes(buf[2:4], "little")
-        if not 1 <= n <= 9:  # the longest request is command + two u32s
-            del buf[:2]
-            continue
-        if len(buf) < n+6:
-            return
-        if crc(buf[:n+4]) != int.from_bytes(buf[n+4:n+6], "little"):
-            del buf[:2]
-            continue
-        cmd, data = buf[4], bytes(buf[5:n+4])
-        del buf[:n+6]
-        yield cmd, data
+    """As in update.c, search past incomplete candidates before keeping a suffix."""
+    i, keep = 0, len(buf)
+    while (i := buf.find(b"\xaa", i)) >= 0:
+        if buf[i:i+2] in (b"\xaa", b"\xaa\x55"):
+            n = int.from_bytes(buf[i+2:i+4], "little")
+            end = i+n+6
+            if i+4 > len(buf) or (1 <= n <= 9 and end > len(buf)):
+                keep = min(keep, i)
+            elif 1 <= n <= 9 and crc(buf[i:end-2]) == int.from_bytes(buf[end-2:end], "little"):
+                yield buf[i+4], bytes(buf[i+5:end-2])
+                i, keep = end, len(buf)
+                continue
+        i += 1
+    del buf[:keep]
 
 
-APP_ERRORS = {
+SETTINGS = ("Settings may be damaged, or staging, protection or installer read-back failed. "
+            "If SETTINGS DAMAGED appears, stop and preserve the backup. See docs/update.md. "
+            "FAILED never means consent to reset.")
+PARTIAL = ("Flash may be partly erased or written. Keep power on until activity stops. "
+           "A torn directory can require a programmer and this radio's backup.")
+ERRORS = {
     0x01: "File not for this radio. The chip key does not match. Stop and check the model.",
     0x0b: "Flash header rejected. Stop and check the stock file and radio version.",
-    0x83: ("Settings may be damaged, or staging, protection or installer read-back failed. "
-           "Settings or flash may have changed. If SETTINGS DAMAGED appears, stop and preserve "
-           "the backup. See docs/update.md before retrying. FAILED never means consent to reset."),
-    0x86: "Download or file checks failed. Check the cable and file before retrying from UPDATE.",
-    0x8a: "Flash header mismatch or NO FLASH. Check the version. Stop if the probe keeps failing.",
-}
-LOADER_ERRORS = {
-    0x86: "Installer could not read or accept the file. Check the cable and file.",
+    0x83: SETTINGS,
+    0x86: "Download failed or file not accepted. Check the cable and file.",
     0x87: "Installer reads ran short. Check the connection.",
     0x88: "Program check failed. Check the version and file.",
-    0x8f: "Wrong flash layout. Stop. Never try another version to see if it works.",
+    0x8a: "Flash header mismatch or NO FLASH. Check the version. Stop if the probe keeps failing.",
+    0x8f: "Wrong flash layout. The settings copy may already have been written back. Stop. Never try another version.",
     0x90: "Write would extend past the program area. Stop and report this file.",
 }
-PARTIAL = ("Flash may be partly erased or written. Keep power on until activity stops. "
-           "For a cut transfer use send --resume with the same file and rate if the installer "
-           "restarts. A torn directory can require an external programmer and your own backup.")
 
 
 class Session:
-    """Consume validated frames. A reply goes out at the rate before any change."""
-    def __init__(self, image, rate=9600, resume=False):
+    """Replies go out at the old rate. A restarted installer uses the receiver's recorded rate."""
+    def __init__(self, image, resume=False):
         self.image = image
-        self.rate = rate
-        self.baud = rate if resume else 9600
         self.phase = "resume" if resume else "ping"
-        self.resumed = resume
+        self.baud = RECEIVER
         self.reads = 0
-        self.installer_reads = 0
-        self.write_size = None
+        self.announced = self.program_read = False
         self.result = None
 
     def reply(self, cmd, data):
-        if cmd == BAUD:
+        if cmd == BAUD and len(data) in (0, 4):
             if self.phase == "ping" and not data:
-                self.baud = self.rate
-                self.phase = "app" if self.rate == 9600 else "baud"
-            elif self.phase == "baud" and data == struct.pack("<I", self.rate):
-                self.phase = "app"
-            elif (self.phase in ("resume", "loader") or (self.phase == "app" and self.reads)) and len(data) in (0, 4):
-                self.phase = "loader"
+                self.phase = "receiver"
+            elif self.phase == "receiver" and self.reads and not data:
+                self.phase = "handoff"  # Possible duplicate. Stay at 9600 for receiver errors.
+                return
+            elif self.phase in ("resume", "installer", "handoff") or self.reads:
+                self.baud, self.phase = INSTALLER, "installer"
             else:
                 return
-            return frame(BAUD, struct.pack("<I", self.rate))
-        if self.phase not in ("app", "loader"):
+            return frame(BAUD, struct.pack("<I", self.baud))
+        if self.phase in ("ping", "resume"):
             return
         if cmd == DATA and len(data) == 8:
             off, n = struct.unpack("<II", data)
             require(0 < n <= 65535-9 and off+n <= len(self.image), "invalid file request")
             self.reads += 1
-            if self.phase == "loader":
-                self.installer_reads += 1
+            # The receiver reads three headers and then the OTA blocks.
+            if self.phase == "receiver" and (off, n) not in ((0, 224), (512, 160), (0x3200, 256)):
+                if off < OTA or off+n >= OTA+32+NRF.loader_len:
+                    self.phase = "handoff"
+            if self.announced and off < APP+NRF.slot and off+n > APP:
+                self.program_read = True
             return frame(DATA, data + self.image[off:off+n])
-        if cmd == LENGTH and self.phase == "loader" and len(data) == 4:
-            self.write_size = int.from_bytes(data, "little")
-            require(self.write_size == END-0x4000, "unexpected installer write length")
+        if cmd == LENGTH and len(data) == 4 and (self.reads or self.phase == "installer"):
+            self.phase = "installer"
+            require(int.from_bytes(data, "little") == END-0x4000, "unexpected installer write length")
+            self.announced = True
             return frame(LENGTH, data)
         if cmd == RESULT and len(data) == 1:
             self.result = data[0]
-            if self.phase == "loader":
+            if self.phase == "installer":
                 return frame(RESULT, data)
 
     def stopped(self):
-        if self.phase in ("ping", "baud"):
-            return "No transfer confirmed. Check the port, cable and UPDATE screen before retrying."
-        if self.phase == "app":
-            return ("Installer start unknown. Settings or staging may have changed. "
-                    "Keep power on and check the display. Retry from UPDATE if still waiting. " + PARTIAL)
-        return PARTIAL
+        if self.result is not None:
+            return self.outcome()[1] + " Final acknowledgement uncertain."
+        if self.phase == "ping":
+            return "No transfer confirmed. Check the port, cable and UPDATE screen."
+        return PARTIAL + (" Check the screen. " + SETTINGS if self.phase == "handoff" else "")
 
     def outcome(self):
         code = self.result
         label = f"{self.phase} 0x{code:02X}. "
-        if self.phase == "loader":
-            if code == 0 and self.write_size and self.installer_reads:
-                return True, label + "Installer reports success. Keep power on through restart, then check boot and settings."
-            reason = LOADER_ERRORS.get(code, "Unconfirmed installer result. Stop and check boot and settings.")
-            if self.resumed or self.write_size is not None or code not in LOADER_ERRORS or code == 0x88:
-                return False, label + reason + " " + PARTIAL
-            return False, label + reason + " No write announced. Check boot and settings before any retry."
-        if code in APP_ERRORS:
-            return False, label + "Receiver stopped before installer hand-off. " + APP_ERRORS[code]
-        return False, label + "Unknown receiver state. Leave power on and seek help."
+        if code == 0 and self.program_read:
+            return True, label + "Installer reports success. Keep power on through restart, then check boot and settings."
+        if self.phase == "receiver" and code not in (0x87, 0x88, 0x8f, 0x90):
+            return False, label + ERRORS.get(code, "Unknown receiver state. Leave power on and seek help.")
+        reason = ERRORS.get(code, "Unconfirmed installer result. Stop and check boot and settings.")
+        if not self.announced:
+            reason += " No write announcement received."
+        return False, label + reason + " " + PARTIAL
 
 
 def transfer(port, session):
     """The serial port is already open and the user has confirmed."""
     buf = bytearray()
-    last = time.monotonic()
-    ping_at = last
+    last = ping_at = time.monotonic()
 
     def send(packet):
         if port.write(packet) != len(packet):

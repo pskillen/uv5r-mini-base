@@ -256,15 +256,17 @@ Only the program slot and two directory CRC pairs can differ from stock.
 The SDK bundle, extracted loader, unpacked code and finished L2 each have
 a SHA-256 pin. The SDK loader alone is unsafe for the Bluetooth identity.
 
-The sender checks each frame and echoes only reads that fit the file.
-Command 4 announces the installer write length. Command 3 reports the
-result. The same code can have different meanings before and after
-hand-off. See [if it stops](install.md#if-it-stops).
+The public sender serves only reads inside the file. It keeps the receiver
+at 9600 baud. On resume it listens at 9600 without pinging. It answers the
+installer's command 1 at 9600, then switches to 19200. Command 4 must
+announce 0x78000 bytes. Success needs a subsequent program read and
+command 3 with result zero. If the hand-off is unclear, assume a partial
+write. See [if it stops](install.md#if-it-stops).
 
 ## Private inputs
 
-The public image tools work without private scripts. Existing callers can
-still set `OWNER_TOOLS` for the original extra checks. The full tests and
+Leave `OWNER_TOOLS` unset or empty for public image checks. A nonempty
+value must name the full folder for the original extra checks. The full tests and
 `private_check.py` need those scripts. The private set includes
 `br23_crypt.py`, `br23_flash.py`, `br23_loader.py`, `br23_ufw.py`, `guard.py`,
 `base_builds.json`, `layout_facts.py`, `layouts.json`, `patches/patchbase.py`,

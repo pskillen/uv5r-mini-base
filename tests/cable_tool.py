@@ -4,6 +4,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from io import BytesIO, StringIO
 import os
+import shlex
 from pathlib import Path
 import struct
 import subprocess
@@ -26,8 +27,9 @@ from model import boot, ready, until
 
 KEY = 0x1234  # made up
 ORIGINAL = bytes(range(256)) * (NRF.slot // 256) + bytes(NRF.slot % 256)
-YES = "NRF V1.7 V0.27 yes"
+YES = "yes"
 SPEED = struct.pack("<I", 9600)
+FAST = struct.pack("<I", 19200)
 LENGTH = struct.pack("<I", END - 0x4000)
 
 
@@ -104,6 +106,7 @@ class Port:
 
 def installer():
     yield frame(1, b"")
+    yield frame(1, FAST)
     yield frame(2, request(0, 64))
     yield frame(4, LENGTH)
     yield frame(2, request(0x3200, 512))
@@ -113,6 +116,7 @@ def installer():
 def normal():
     yield frame(1, b"")
     yield frame(2, request(0, 224))
+    yield frame(2, request(0x7b200+31*512, 8))
     yield from installer()
 
 
@@ -147,12 +151,15 @@ class Cable(RadioTest):
 
     def test_install(self):
         output = self.cli("install", "build/app.bin")
-        self.assertIn("mock0 at 9600", output)
+        self.assertIn("mock0 at 9600 then 19200", output)
+        self.assertIn("suffix NRF, hardware V1.7, firmware V0.27", output)
+        self.assertIn("UPDATE must be showing", output)
+        self.assertIn(digest(IMAGE)[:12], output)
         self.assertIn("success", output)
         self.assertTrue(self.port.closed)
         self.assertEqual(self.port.writes[0], (9600, frame(6, b"")))
-        self.assertEqual(self.port.writes[-2:], [(9600, frame(2, request(0x3200, 512)+IMAGE[0x3200:0x3400])),
-                                                (9600, frame(3, b"\0"))])
+        self.assertEqual(self.port.writes[-2:], [(19200, frame(2, request(0x3200, 512)+IMAGE[0x3200:0x3400])),
+                                                (19200, frame(3, b"\0"))])
         self.assertEqual({p.read_bytes() for p in (self.dir/"build/cable").glob("*.ufw")}, {IMAGE, BACK})
 
     def test_make_send_restore_and_dry_run(self):
@@ -180,37 +187,96 @@ class Cable(RadioTest):
 
     def test_restore(self):
         self.cli("restore")
-        self.assertIn((9600, frame(2, request(0x3200, 512)+BACK[0x3200:0x3400])), self.port.writes)
+        self.assertIn((19200, frame(2, request(0x3200, 512)+BACK[0x3200:0x3400])), self.port.writes)
 
     def test_cut_and_resume(self):
         def cut():
-            yield frame(1, b"")
-            yield frame(1, struct.pack("<I", 115200))
-            yield from list(normal())[1:-1]
+            yield from list(normal())[:-1]
             raise OSError("cable cut")
         self.port.incoming = cut()
-        self.assertIn("--resume", self.cli("install", "build/app.bin", "--rate", 115200, "--out", self.out, expect=1))
+        self.assertIn("--resume", self.cli("install", "build/app.bin", "--out", self.out, expect=1))
         self.assertTrue(self.port.closed)
         self.port = Port(installer())
         self.serial.reset_mock()
         self.serial.return_value = self.port
-        self.cli("send", self.out, "--resume", "--rate", "115200")
-        self.assertEqual(self.port.writes[0], (115200, frame(1, struct.pack("<I", 115200))))
+        self.cli("send", self.out, "--resume")
+        self.assertEqual(self.port.writes[:2], [(9600, frame(1, FAST)), (19200, frame(1, FAST))])
         self.assertEqual(self.port.writes[-2][1], frame(2, request(0x3200, 512)+IMAGE[0x3200:0x3400]))
         self.assertTrue(self.port.closed)
+
+    def test_close_and_ack_failures(self):
+        def cut():
+            yield from list(normal())[:-1]
+            raise OSError("read failed")
+        for fault in ("read", "echo", "flush", "close"):
+            with self.subTest(fault=fault):
+                self.port = port = Port(cut() if fault == "read" else normal())
+                self.serial.reset_mock()
+                self.serial.return_value = port
+                port.close = Mock(side_effect=OSError("close failed"))
+                def write(packet):
+                    if fault == "echo" and packet[4] == 3:
+                        raise OSError("echo failed")
+                    return Port.write(port, packet)
+                def flush():
+                    if fault == "flush" and port.writes[-1][1][4] == 3:
+                        raise OSError("flush failed")
+                port.write, port.flush = write, flush
+                log = self.cli("restore", expect=1)
+                self.assertIn("close failed", log)
+                self.assertIn(fault+" failed", log)
+                if fault == "read":
+                    self.assertIn("partly erased", log)
+                else:
+                    self.assertIn("0x00", log)
+                    self.assertIn("check boot", log)
+                    if fault != "close":
+                        self.assertIn("acknowledgement", log)
+
+    def test_resume_identity(self):
+        def cut():
+            yield from list(normal())[:-1]
+            raise OSError("lost link")
+        self.stock = self.stock.rename(self.dir/"my stock.ufw")
+        self.out = self.dir/"saved file.ufw"
+        for image in (BACK, IMAGE, pack.build(STOCK, flip(APP, 0x3000), LOADER, KEY, SPEC)):
+            with self.subTest(digest=digest(image)[:12]):
+                self.port = Port(cut())
+                self.serial.reset_mock()
+                self.serial.return_value = self.port
+                self.out.write_bytes(image)
+                log = self.cli("send", self.out, "--port", "my port", expect=1)
+                cmd = ["python3", "tools/cable.py", "send", str(self.out), "--stock", str(self.stock),
+                       "--resume", "--port", "my port"]
+                self.assertIn(shlex.join(cmd), log)
+                self.assertIn(digest(image)[:12], log)
+                self.serial.reset_mock()
+                self.port = Port(installer())
+                self.serial.return_value = self.port
+                log = self.cli("send", self.out, "--resume")
+                self.assertIn(digest(image)[:12], log.split("Port open")[0])
+                self.assertIn(str(self.out), log.split("Port open")[0])
+                self.assertIn(("Stock " if image == BACK else "Program ") + str(self.out), log)
+
+    def test_layout_refusal_never_resumes(self):
+        self.port.incoming = iter([*list(normal())[:-1], frame(3, b"\x8f")])
+        log = self.cli("restore", expect=2)
+        self.assertIn("settings", log.lower())
+        self.assertIn("written back", log)
+        self.assertNotIn("--resume", log)
 
     def test_ports_and_consent(self):
         for names in ((), ("cable-A", "cable-B")):
             self.ports.return_value = [SimpleNamespace(device=n) for n in names]
             self.assertIn(", ".join(names) or "none", self.cli("restore", expect=1))
-        for answer in ("", "yes", "NRFB V1.7 V0.27 yes", "NRF V1.8 V0.27 yes", "NRF V1.7 V0.04 yes",
+        for answer in ("", "no", "NRF V1.7 V0.27 yes", "NRFB V1.7 V0.27 yes", "NRF V1.8 V0.27 yes", "NRF V1.7 V0.04 yes",
                        "NRF V1.7 V0.27 no"):
             self.assertIn("not confirmed", self.cli("restore", "--port", "fake", answer=answer, expect=1))
         self.cli("restore", "--port", "fake", tty=False, expect=1)
         self.serial.assert_not_called()
 
     def test_no_override_and_no_pyserial(self):
-        for option in ("--allow-prefix-change", "--key-fd", "--force"):
+        for option in ("--rate=115200", "--allow-prefix-change", "--key-fd", "--force"):
             with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 cable.main(["install", "build/app.bin", "--stock", str(self.stock), option])
         with patch.dict(sys.modules, {"serial": None}):
@@ -268,7 +334,7 @@ class Cable(RadioTest):
         self.assertEqual(result[START+NRF.slot:], RAW[START+NRF.slot:])
         with self.assertRaisesRegex(ValueError, "app or padding"):
             check.verify(RAW, APP[:-1], IMAGE, KEY, SPEC)
-        with patch.object(pack, "build", side_effect=[IMAGE, IMAGE]):
+        with patch.object(pack, "container", side_effect=[IMAGE, IMAGE]):
             self.assertIn("app or padding", self.cli("install", "build/app.bin", expect=1))
         self.serial.assert_not_called()
 
@@ -309,16 +375,126 @@ class Cable(RadioTest):
             return Port.write(self.port, data)
         self.port.incoming = receive()
         self.port.write = transmit
-        self.cli("install", "build/app.bin", "--rate", 115200)
+        self.cli("install", "build/app.bin")
         self.assertEqual(h.pc, 0x110000)
-        self.assertEqual(self.port.writes[:3], [(9600, frame(6, b"")), (9600, frame(1, struct.pack("<I", 115200))),
-                                                (115200, frame(1, struct.pack("<I", 115200)))])
+        self.assertEqual(self.port.writes[:2], [(9600, frame(6, b"")), (9600, frame(1, SPEED))])
+        self.assertEqual(self.port.writes[-6:-4], [(9600, frame(1, FAST)), (19200, frame(1, FAST))])
         self.assertEqual(h.int_flash.data[0xfa020:0xfa020+len(LOADER)], LOADER)
         self.assertEqual(h.peek(0x2ff88, 112), h.int_flash.data[0xfdf00:0xfdf70])
         self.assertFalse(h.ext_flash.writes)
 
 
 class Protocol(unittest.TestCase):
+    def test_owner_tools(self):
+        with tempfile.TemporaryDirectory(dir=ROOT/"build") as directory:
+            folder = Path(directory)
+            (folder/"br23_ufw.py").touch()
+            for path in (None, "", str(folder/"missing"), str(folder)):
+                env = os.environ.copy()
+                env.pop("OWNER_TOOLS", None)
+                if path is not None:
+                    env["OWNER_TOOLS"] = path
+                with self.subTest(path=path):
+                    run = subprocess.run([sys.executable, "-B", "-c", "import layout; print(layout.PRIVATE)"],
+                                         env=env, cwd=ROOT/"tools", capture_output=True, text=True)
+                    if path:
+                        self.assertNotEqual(run.returncode, 0)
+                        self.assertIn("OWNER_TOOLS", run.stderr)
+                        self.assertIn(path, run.stderr)
+                    else:
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(run.stdout.strip(), "False")
+
+    def test_truncated_prefix(self):
+        for n in (7, 8, 9):
+            for cmd, data in ((1, b""), (3, b"\x83")):
+                with self.subTest(n=n, cmd=cmd):
+                    buf = bytearray(b"\xaa\x55"+bytes([n, 0])+frame(cmd, data))
+                    self.assertEqual(list(sender.frames(buf)), [(cmd, data)])
+                    self.assertFalse(buf)
+
+    def test_missed_or_duplicate_start(self):
+        for announced, duplicate, code in ((True, False, 0x86), (False, False, 0x86), (False, True, 0x83)):
+            with self.subTest(announced=announced, duplicate=duplicate):
+                s = sender.Session(IMAGE)
+                s.reply(1, b"")
+                s.reply(2, request(0, 224))
+                if duplicate:
+                    s.reply(1, b"")
+                    self.assertEqual(s.baud, 9600)
+                else:
+                    s.reply(2, request(0, 512))
+                if announced:
+                    self.assertEqual(s.reply(4, LENGTH), frame(4, LENGTH))
+                    s.reply(2, request(0x3400, 512))
+                echo = s.reply(3, bytes([code]))
+                if announced:
+                    self.assertEqual(echo, frame(3, bytes([code])))
+                ok, message = s.outcome()
+                self.assertFalse(ok)
+                self.assertNotIn("before installer hand-off", message)
+                self.assertIn("partly erased", message)
+                if code == 0x83:
+                    self.assertIn("SETTINGS DAMAGED", message)
+
+        s = sender.Session(IMAGE)
+        s.reply(1, b"")
+        s.reply(2, request(0, 224))
+        with self.assertRaisesRegex(ValueError, "write length"):
+            s.reply(4, struct.pack("<I", 1))
+        self.assertFalse(s.announced)
+        for code in (0x83, 0x86):
+            s = sender.Session(IMAGE)
+            s.reply(1, b"")
+            s.reply(2, request(0x7f000, 8))
+            s.reply(3, bytes([code]))
+            self.assertIn("partly erased", s.outcome()[1])
+
+    def test_announcement_and_program_read(self):
+        for off in (None, 4, 0x3200, 0x7b200):
+            with self.subTest(off=off):
+                s = sender.Session(IMAGE, resume=True)
+                s.reply(1, b"")
+                s.reply(2, request(0, 64))
+                s.reply(4, LENGTH)
+                if off is not None:
+                    s.reply(2, request(off, 16))
+                s.reply(3, b"\0")
+                ok, message = s.outcome()
+                self.assertFalse(ok)
+                self.assertIn("0x00", message)
+                self.assertIn("check boot", message)
+        for code in (0x86, 0x87):
+            s = sender.Session(IMAGE, resume=True)
+            s.reply(1, b"")
+            s.reply(2, request(0x3400, 512))
+            s.reply(3, bytes([code]))
+            self.assertIn("No write announcement received", s.outcome()[1])
+            self.assertIn("partly erased", s.outcome()[1])
+
+    def test_radio_trace(self):
+        # Outbound command order and rates of the trimmed 314 s radio trace.
+        receiver = [(0, 224), (512, 160), (0x3200, 256)] + [(i, 512) for i in range(0x7b200, 0x7c000, 512)]
+        # Fill in the omitted middle so the receiver can finish its download.
+        receiver += [(i, 512) for i in range(0x7c000, 0x7f000, 512)] + [(0x7f000, 8)]
+        before = [(0, 512), (512, 512), (512, 512), (512, 32), (512, 512), (0x3200, 512)]
+        after = [(4, 16)]*2 + [(i, 512) for i in range(0x7b000, 0x7a400, -512)]
+        after += [(0x3600, 512), (0x3400, 512), (0x3200, 512)]
+        def reads(ranges):
+            return [frame(2, request(*r)) for r in ranges]
+        def replies(rate, ranges):
+            return [(rate, frame(2, request(o, n)+IMAGE[o:o+n])) for o, n in ranges]
+        radio = [frame(1, b""), *reads(receiver), frame(1, b""), frame(1, FAST), *reads(before),
+                 frame(4, LENGTH), *reads(after), frame(3, b"\0")]
+        expected = [(9600, frame(6, b"")), (9600, frame(1, SPEED)), *replies(9600, receiver),
+                    (9600, frame(1, FAST)), (19200, frame(1, FAST)), *replies(19200, before),
+                    (19200, frame(4, LENGTH)), *replies(19200, after), (19200, frame(3, b"\0"))]
+        for resume in (False, True):
+            port = Port(radio[1+len(receiver):] if resume else radio)
+            port.baudrate, port.opened = 9600, True
+            self.assertTrue(sender.transfer(port, sender.Session(IMAGE, resume=resume))[0])
+            self.assertEqual(port.writes, expected[2+len(receiver):] if resume else expected)
+
     def test_bad_requests(self):
         session = sender.Session(IMAGE, resume=True)
         self.assertIsNone(session.reply(2, request(0, 10)))
@@ -364,6 +540,7 @@ class Protocol(unittest.TestCase):
                 s.reply(2, request(0, 64))
                 if announced:
                     s.reply(4, LENGTH)
+                    s.reply(2, request(0x3400, 512))
                 self.assertEqual(s.reply(3, bytes([code])), frame(3, bytes([code])))
                 ok, message = s.outcome()
                 self.assertEqual(ok, code == 0 and announced)

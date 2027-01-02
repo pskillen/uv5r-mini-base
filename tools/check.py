@@ -72,6 +72,11 @@ def factory_prefix(app, theme=None, allow_prefix_change=False):
 def verify_image(source, app, image, secret, spec=NRF):
     require(0 < len(app) <= spec.slot, "bad program length")
     reference, _ = stock(source, secret, spec)
+    return verify_against(reference, app, image, secret, spec)
+
+
+def verify_against(reference, app, image, secret, spec):
+    """Check one finished file against the immutable reference returned by stock()."""
     require(len(image) == 0x7f200, "unexpected size")
     hdr = enc(image[:64])
     require(struct.unpack_from("<IHHH", hdr, 4) == (len(image), 2, 4, 512) and
