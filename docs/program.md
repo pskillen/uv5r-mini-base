@@ -36,6 +36,36 @@ A failed program build removes the old binary.
 Run `make test-public` and `make test` with the default demo and no modules.
 The latter needs the [private scripts](update.md#private-inputs).
 
+## Preview the screen
+
+With [both emulators](../README.md#build-and-test) installed, run `make preview`
+for the demo or pass the same `PROGRAM`, `MODULES` and `THEME` as for a build.
+Open `build/preview/screen.png` (128×128) or `screen-4x.png` (512×512).
+The emulator takes the picture 100 ms after the backlight first comes on.
+Each run removes the previous preview PNGs.
+
+To take several pictures, save these steps as `my_keys.txt` and run
+`make preview KEYS=my_keys.txt`.
+
+```text
+# Times are whole milliseconds from the first light.
+100 press UP
+150 picture held
+180 release UP
+400 picture menu
+```
+
+This writes `held.png` and `menu.png` with their 4× copies. Use unique names
+made of ASCII letters, digits, `-` and `_`. Keep times in order. Steps at the
+same time run in file order, with no drawing between them. Leave time for a
+redraw. Hold several keys by pressing each before releasing any.
+Use `SK1`, `A/B`, `SK2`, `V/M`, `EXIT`, `DOWN`, `UP`, `MENU`, `#`, `*`, `0`–`9`,
+`PTT-A` or `PTT-B`. Blank lines and `#` comments are fine. In `press #` the
+hash is the key.
+
+The preview stops without pictures if the program crashes, enters recovery,
+switches off or leaves the backlight off for the first two seconds.
+
 ## Writing the code
 
 There is no OS, allocator, C library or background polling. The small memory
