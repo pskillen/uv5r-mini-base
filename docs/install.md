@@ -17,8 +17,9 @@ an external programmer. Recovery after a crash is [unproven](gaps.md).
 - A charged battery, a compatible K-plug programming cable and Python 3.
   Install pyserial for sending with `python3 -m pip install pyserial`.
   Making and checking files use only Python's standard library.
-- The chip value in [chip.py](../tools/chip.py). A checkout with
-  `CHIP_KEY = None` stops until the maintainer supplies it.
+- Nothing to do for the chip key. Every known Mini uses the one in
+  [chip.py](../tools/chip.py). If yours differs, the tool says "not for
+  this radio" and you change it there.
 - The original JieLi AC695N SDK 3.1.0 loader bundle. On first use the tool
   shows the pinned address and asks before downloading 217,882 bytes.
   **This is a third party's copy with no licence stated.** To work offline

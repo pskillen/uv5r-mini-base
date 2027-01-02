@@ -3,8 +3,9 @@
 import binascii
 import functools
 
-# NRF V0.27 chip value. Leave unset until the maintainer supplies it.
-CHIP_KEY = None
+# The one copy of the chip key. Every known UV-5R Mini uses this value. If yours
+# differs, the tools say "not for this radio": change it here and nowhere else.
+CHIP_KEY = 0xb50f
 
 ENC_HEADER_KEY = 0xFFFF
 SFC_BLOCK = 32
