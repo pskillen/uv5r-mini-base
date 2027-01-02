@@ -17,13 +17,19 @@ MODULES ?=
 export THEME ?= plain
 override build_goals := $(filter-out clean modules,$(or $(MAKECMDGOALS),all))
 ifneq ($(build_goals),)
-# Invalidate before any preflight error, except in a dry run.
-ifeq ($(findstring n,$(firstword -$(MAKEFLAGS))),)
+override checks := $(filter test% mutants% gallery,$(MAKECMDGOALS))
+# Only test-faults uses the trial image alone. The other checks build the app.
+ifneq ($(filter all sizes build/app.bin build/app.elf,$(build_goals))$(filter-out test-faults,$(checks)),)
+override flags := $(firstword -$(MAKEFLAGS))
+ifneq ($(or $(findstring n,$(flags)),$(findstring q,$(flags)),$(findstring t,$(flags))),)
+.PHONY: build/app.bin # Keep -t from touching or creating the published file.
+else
 $(shell rm -f build/app.bin)
+$(if $(findstring i,$(flags)),$(error Cannot build the app with -i (--ignore-errors)))
 endif
-checks := $(filter test% mutants% gallery,$(MAKECMDGOALS))
+endif
 ifneq ($(checks),)
-ifneq ($(strip $(value PROGRAM))|$(strip $(MODULES)),demo/main.c|)
+ifneq ($(strip $(PROGRAM))|$(strip $(MODULES)),demo/main.c|)
 $(error Tests require PROGRAM=demo/main.c and empty MODULES)
 endif
 endif

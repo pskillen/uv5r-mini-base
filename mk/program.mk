@@ -29,12 +29,12 @@ endef
 
 objects :=
 owners :=
-ifeq ($(strip $(value PROGRAM))|$(selected),demo/main.c|)
+ifeq ($(strip $(PROGRAM))|$(selected),demo/main.c|)
 objects := build/app.program.o
 owners := build/app.program.o=program
 else
-program_sources := $(value PROGRAM)
-$(foreach part,program $(selected),$(foreach src,$(value $(part)_sources),\
+program_sources := $(PROGRAM)
+$(foreach part,program $(selected),$(foreach src,$($(part)_sources),\
     $(eval $(call add_source,$(src),$(part),build/$(words $(objects)).program.o))))
 endif
 

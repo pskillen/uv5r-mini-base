@@ -13,14 +13,14 @@ pair = "PROGRAM=tests/modules/main.c tests/modules/view/main.c"
 both = "MODULES=left right"
 
 
-def run(*args, error=None):
+def run(*args, error=None, status=0):
     result = subprocess.run(["make", "-s", *args], cwd=work, env=env, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if error:
         assert result.returncode and error in result.stdout, (args, result.stdout)
         assert not image.exists(), args
     else:
-        assert result.returncode == 0, (args, result.stdout)
+        assert result.returncode == status, (args, result.stdout)
     return result.stdout
 
 
@@ -51,11 +51,24 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
     (work / "mk/modules.mk").symlink_to(ROOT / "tests/modules/modules.mk")
     run()
     assert image.read_bytes() == APP
+    for flag in ("-q", "--question", "-kt", "--touch", "-n"):
+        run(flag, "all", status=int(flag in ("-q", "--question")))
+        assert image.read_bytes() == APP, flag
+    for target in ("build/synthetic.o", "build/board.o", "build/test-trial.bin"):
+        run(target)
+        assert image.read_bytes() == APP, target
     other = "mm9pdy" if env["THEME"] == "plain" else "plain"
     run("test-prefix", f"THEME={other}", "COPY=false", error="build/app.bin")
     run()
     run("MODULES=absent", error="Unknown module: absent")
     assert "left (requires: colour) - Initialised pixel" in run("modules")
+
+    run("PROGRAM=tests/call.c")
+    call = image.read_bytes()
+    run("-i", "PROGRAM=tests/call.c tests/crash.c", error="Cannot build the app with -i")
+    run("-i", "checks=", "test-public-cable", "PI32V2_LLVM=/bad", error="Cannot build the app with -i")
+    run("LIB=tests", "PROGRAM=$(LIB)/call.c")
+    assert image.read_bytes() == call
 
     (work / "a1.c").write_text("void program(void) {}")
     for name in ("a[1].c", "./-demo.c", "a(b).c", "a#b.c", "a:b.c"):
@@ -93,7 +106,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
     parts = ("program", "colour", "left", "right", "helpers", "padding")
     for column in (0, 1):
         assert sum(rows[n][column] for n in parts) == rows["used"][column]
-    run(pair, "MODULES=right left right")
+    run(pair, "MODULES=right left right", "LIB=tests/modules", "left_sources=$(LIB)/left.c")
     assert image.read_bytes() == app
     exercise(app)
 
@@ -101,8 +114,7 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
     (work / "bad.bin").write_bytes(app[:0x2fff] + bytes([app[0x2fff] ^ 1]) + app[0x3000:])
     (work / "copy.py").write_text('import shutil, sys\nshutil.copyfile("bad.bin", sys.argv[-1])\n')
     run(pair, both, "COPY=python3 copy.py", error="recovery prefix changed")
-    assert "recovery prefix changed" in run("-i", pair, both, "COPY=python3 copy.py")
-    assert not image.exists()
+    run("-i", pair, both, "COPY=python3 copy.py", error="Cannot build the app with -i")
     run("PROGRAM=tests/full.c", error="reserved test section: .fill")
     for section in (".launch", ".program_text", ".program_names"):
         external.write_text(f'__attribute__((section("{section}"))) void program(void) {{}}\n')
