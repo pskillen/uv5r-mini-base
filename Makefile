@@ -18,15 +18,21 @@ export THEME ?= plain
 override build_goals := $(filter-out clean modules,$(or $(MAKECMDGOALS),all))
 ifneq ($(build_goals),)
 override checks := $(filter test% mutants% gallery,$(MAKECMDGOALS))
-# Only test-faults uses the trial image alone. The other checks build the app.
-ifneq ($(filter all sizes build/app.bin build/app.elf,$(build_goals))$(filter-out test-faults,$(checks)),)
+override app_files := build/app.bin build/app.elf
+# Replace the checkout path before splitting goals, since it can contain spaces.
+override other_goals := $(filter-out $(app_files),$(subst $(CURDIR)/,./,$(MAKECMDGOALS)))
+override aliases := $(filter $(app_files),$(subst $(CURDIR)/,,$(abspath $(other_goals))))
+ifneq ($(filter all sizes $(app_files),$(build_goals))$(checks)$(aliases),)
 override flags := $(firstword -$(MAKEFLAGS))
 ifneq ($(or $(findstring n,$(flags)),$(findstring q,$(flags)),$(findstring t,$(flags))),)
 .PHONY: build/app.bin # Keep -t from touching or creating the published file.
 else
 $(shell rm -f build/app.bin)
+ifeq ($(aliases),)
 $(if $(findstring i,$(flags)),$(error Cannot build the app with -i (--ignore-errors)))
 endif
+endif
+$(if $(aliases),$(error Use $(firstword $(aliases)) as the app target))
 endif
 ifneq ($(checks),)
 ifneq ($(strip $(PROGRAM))|$(strip $(MODULES)),demo/main.c|)

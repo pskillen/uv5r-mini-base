@@ -18,9 +18,11 @@ endif
 define add_source
 $(if $(or $(findstring ',$(1)),$(shell printf '%s\n' '$(1)' | LC_ALL=C grep -E '[^a-zA-Z0-9._+/-]|(^|/)-')),\
     $(error Unsupported source path: $(1)))
-$(if $(owner.$(realpath $(1))),$(error $(1) belongs to both $(owner.$(realpath $(1))) and $(2)))
 $(if $(realpath $(1)),,$(error Missing $(2) source: $(1)))
-owner.$(realpath $(1)) := $(2)
+$(foreach obj,$(objects),$(if $(findstring |$(realpath $(1))|,|$(path.$(obj))|),\
+    $(error $(1) belongs to both $(owner.$(obj)) and $(2))))
+path.$(3) := $$(realpath $(1))
+owner.$(3) := $(2)
 objects += $(3)
 owners += $(3)=$(2)
 $(3): $(1) FORCE | build
