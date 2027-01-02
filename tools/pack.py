@@ -4,7 +4,8 @@ import argparse
 import struct
 from pathlib import Path
 try:
-    from layout import END, START, NRF, crc, credentials, digest, enc, read_secret, require, sfc_cipher, stock
+    from layout import (END, START, NRF, IMAGE_ERRORS, crc, credentials, digest, enc,
+                        read_secret, require, sfc_cipher, stock)
 except ModuleNotFoundError as error:
     if __name__ == "__main__":
         raise SystemExit(error) from None
@@ -55,4 +56,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except IMAGE_ERRORS as error:
+        raise SystemExit(error) from None
