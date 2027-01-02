@@ -2,6 +2,7 @@
 """Make, check and send a UV-5R Mini NRF V0.27 update."""
 import argparse
 from pathlib import Path
+import shlex
 import sys
 
 import check
@@ -14,9 +15,8 @@ from layout import END, IMAGE_ERRORS, NRF, ROOT, START, digest, read_secret, req
 def save(image, name, path=None):
     # Keep the precise bytes of each run for resume. Never overwrite a file.
     if path is None:
-        folder = ROOT / "build" / "cable"
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"{name}-{digest(image)[:12]}.ufw"
+        path = ROOT / "build" / "cable" / f"{name}-{digest(image)[:12]}.ufw"
+        path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         require(path.read_bytes() == image, f"{path} already contains another file")
     else:
@@ -25,46 +25,45 @@ def save(image, name, path=None):
     return path
 
 
-def prepare(args):
+def run(args):
     key = read_secret()
     source = args.stock.read_bytes()
     raw, parsed = stock(source, key, NRF)
-    if args.command == "send":
-        image = args.image.read_bytes()
+    image = args.image.read_bytes() if args.image else None
+    if image is not None:
         require(len(image) == 0x7f200, "unexpected size")
-        # Decode only the fixed slot. verify() below checks the whole file
-        # including the directory, its CRCs and everything around the slot.
+        # Decode only the fixed slot. The independent check below covers the whole file.
         flash = raw[:4096] + image[512:512+END-4096]
         app = sfc_cipher(flash, 0x4000, key)[START:START+NRF.slot]
-        packed = image[0x7b220:0x7b220+NRF.loader_len]
     else:
         app = parsed["app"] if args.command == "restore" else args.app.read_bytes()
-        if args.command != "restore":
-            # Refuse an unusable build before asking to download anything.
-            require(0 < len(app) <= NRF.slot, "empty or oversize program")
-            check.factory_prefix(app)
-        packed = loader.build(args.sdk)
-        image = pack.build(source, app, packed, key, NRF)
 
-    # Only the exact stock program may omit the base's recovery prefix.
     restore = app == parsed["app"]
     if restore:
         require(args.command in ("restore", "send"), "use restore to send stock")
-        require(check.verify_image(source, app, image, key, NRF) == raw, "stock restore differs")
-        back = image
     else:
+        require(0 < len(app) <= NRF.slot, "empty or oversize program")
         require(any(check.PREFIX_SHA256.values()), "no recovery prefix has been tested on a radio")
-        check.verify(source, app, image, key, NRF)
-        back = pack.build(source, parsed["app"], packed, key, NRF)
-        require(check.verify_image(source, parsed["app"], back, key, NRF) == raw, "stock restore differs")
-    print("Checked NRF V0.27 stock and chip key, pinned L2 and program. Only the program and its")
-    print("checksums may change. The payload stops at 0x7C000, before settings and Bluetooth identity.")
-    if not args.dry_run:
-        print("Stock restore:", save(back, "stock"))
-        if not restore:
-            path = args.image if args.command == "send" else save(image, "update", args.out)
-            print("Program update:", path)
-    return image, restore
+        check.factory_prefix(app)
+    packed = image[0x7b220:0x7b220+NRF.loader_len] if args.image else loader.build(args.sdk)
+    if not restore:
+        image = image or pack.build(source, app, packed, key, NRF)
+        check.verify_against(raw, app, image, key, NRF)
+    # Only an exact return can omit the prefix. Reuse the checked stock payload.
+    back = image if restore and image else pack.container(raw[4096:END], packed)
+    require(check.verify_against(raw, parsed["app"], back, key, NRF) == raw, "stock restore differs")
+    if args.dry_run:
+        print("Checked stock, program, L2 and protected bytes. No port opened.")
+        return
+    saved = save(back, "stock")
+    if restore:
+        return send(args, back, args.image or saved, True)
+    print("Stock return:", saved)
+    saved = args.image or save(image, "update", args.out)
+    if args.command == "make":
+        print("Program update:", saved)
+        return
+    return send(args, image, saved, False)
 
 
 def choose_port(requested):
@@ -77,49 +76,52 @@ def choose_port(requested):
     return ports[0]
 
 
-def confirm(resume):
-    print("""Check the original suffix, Hardware and Firmware. Only NRF V1.7 V0.27 works.
-The cable cannot identify the radio. Never try other versions. This tool is untried on hardware.
-Keep the stock file, this radio's backup and a programmer. Crash recovery is unproven.
-Even a reinstall erases the program. Settings may be lost. A cut on the last page
-can require opening the radio. Use a charged battery and keep power and cable on through restart.
-Leave the radio end UNPLUGGED while opening the port. A driver pulse can key the transmitter.""")
-    if resume:
-        print("Only after a cut in the installer. Use the SAME file and rate. Leave the radio off.\n"
-              "There may be no UPDATE screen. The tool will listen without pinging.")
-    else:
-        print("From off hold PTT-A and =, switch on, then release. Stop unless UPDATE is showing.\n"
-              "Sending to the normal program can have unknown effects.")
-    require(sys.stdin.isatty(), "confirmation needs a terminal")
-    answer = input("Enter suffix, Hardware, Firmware and yes to proceed: ")
-    require(answer.split() == ["NRF", "V1.7", "V0.27", "yes"], "not confirmed for this radio")
-
-
-def send(args, image, restore):
+def send(args, image, saved, restore):
     try:
         import serial
         path = choose_port(args.port)
     except ImportError:
         raise ValueError("Install pyserial to send: python3 -m pip install pyserial") from None
-    print(f"Using {path} at {args.rate} baud to {'restore stock' if restore else 'install your program'}.")
-    confirm(args.resume)
-    session = sender.Session(image, args.rate, args.resume)
+    require(sys.stdin.isatty(), "confirmation needs a terminal")
+    identity = f"{'Stock' if restore else 'Program'} {saved} (SHA-256 {digest(image)[:12]})"
+    print("Use a charged battery. Keep power and cable connected through restart. Settings may be lost.")
+    print("A cut on the last page may need a programmer and your backup.")
+    print("Leave the radio unplugged until the port opens. A pulse can key the transmitter.")
+    print("Check the original UV-5R Mini suffix NRF, hardware V1.7, firmware V0.27. The cable cannot identify it.")
+    print(f"Port {path} at {sender.RECEIVER} then {sender.INSTALLER} baud.\n{identity}")
+    if args.resume:
+        print("Only resume a cut installer with the same file and digest. Radio OFF. UPDATE may be blank.")
+    else:
+        print("Hold PTT-A and = while switching on, then release. UPDATE must be showing.")
+    require(input("Type yes to continue: ").strip() == "yes", "not confirmed")
+    session = sender.Session(image, resume=args.resume)
     port = serial.Serial()
     port.port, port.baudrate = path, session.baud
     port.timeout, port.write_timeout = 0.1, 5
     port.xonxoff = port.rtscts = port.dsrdtr = False
     port.dtr = port.rts = False
+    message = ""
     try:
         port.open()
         print("Port open. Connect the radio now." + (" Switch on without keys." if args.resume else ""),
               flush=True)
         ok, message = sender.transfer(port, session)
+        status = 0 if ok else 2
     except (OSError, ValueError, KeyboardInterrupt) as exc:
-        raise ValueError(f"Transfer stopped ({exc or 'interrupted'}). {session.stopped()}") from None
+        status = 1
+        message = f"Transfer stopped ({str(exc) or 'interrupted'}). {session.stopped()}"
     finally:
-        port.close()
+        try:
+            port.close()
+        except (OSError, ValueError, KeyboardInterrupt) as exc:
+            status = 1
+            message += f" Port close failed ({str(exc) or 'interrupted'})."
     print(message)
-    return 0 if ok else 2
+    if session.result is None or (session.result in (0x86, 0x87, 0x88) and session.phase != "receiver"):
+        print(f"If the installer restarts, resume only this file: {identity}")
+        print(shlex.join(["python3", "tools/cable.py", "send", str(saved), "--stock", str(args.stock),
+                          "--resume", "--port", path]))
+    return status
 
 
 def main(argv=None):
@@ -140,17 +142,9 @@ def main(argv=None):
             sub.add_argument("--sdk", type=Path, help="local SDK ota_all.bin instead of a download")
         if name != "make":
             sub.add_argument("--port", help="serial port (automatic if only one)")
-            sub.add_argument("--rate", type=int, choices=(9600, 115200), default=9600)
-    parser.set_defaults(resume=False)
-    args = parser.parse_args(argv)
+    parser.set_defaults(resume=False, image=None)
     try:
-        image, restore = prepare(args)
-        if args.dry_run:
-            print("Dry run complete. No port opened.")
-            return 0
-        if args.command == "make":
-            return 0
-        return send(args, image, restore)
+        return run(parser.parse_args(argv)) or 0
     except IMAGE_ERRORS + (OSError, EOFError, KeyboardInterrupt) as error:
         message = str(error)
         if message.startswith("unproven "):

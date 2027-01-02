@@ -12,15 +12,23 @@ from ufw import require
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Keep the original modules and extra product checks for existing importers
-# that explicitly provide the full private support tree.
-OWNER = Path(os.environ.get("OWNER_TOOLS", ""))
-PRIVATE = bool(os.environ.get("OWNER_TOOLS")) and (OWNER / "br23_ufw.py").is_file()
+OWNER = os.environ.get("OWNER_TOOLS")
+PRIVATE = bool(OWNER)
 if PRIVATE:
-    sys.path.insert(0, str(OWNER))
-    import br23_ufw
-    import guard
-    IMAGE_ERRORS = (ValueError, guard.GuardError, br23_ufw.Fail, br23_ufw.Refused)
+    # Same complete support tree as make test. A typo must never drop checks.
+    files = """br23_crypt.py br23_flash.py br23_loader.py br23_ufw.py guard.py base_builds.json
+               layout_facts.py layouts.json patches/patchbase.py kplug_update.py build.py
+               version_name.py emu/spi.py br23_synth.py"""
+    try:
+        for name in files.split():
+            if not (Path(OWNER) / name).is_file():
+                raise ImportError(f"missing {name}")
+        sys.path.insert(0, OWNER)
+        import br23_ufw
+        import guard
+        IMAGE_ERRORS = (ValueError, guard.GuardError, br23_ufw.Fail, br23_ufw.Refused)
+    except (ImportError, AttributeError, OSError, ValueError, SyntaxError) as error:
+        raise SystemExit(f"Invalid OWNER_TOOLS folder {OWNER}: {error}") from None
 else:
     import ufw as br23_ufw
     import ufw as guard
