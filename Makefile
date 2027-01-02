@@ -305,6 +305,11 @@ test-trust-report:
 # Recheck the published demo at the end of the public suite.
 .PHONY: test-prefix test-public-guards test-public-receiver
 test: test-prefix test-public-receiver
+.PHONY: test-public-drawing
+test-public: test-public-drawing
+test-public-drawing: build/app.bin
+	python3 tests/drawing.py
+	python3 tests/drawing_preview.py
 .PHONY: test-public-input
 test-public-input: build/app.bin
 	python3 tests/input.py
