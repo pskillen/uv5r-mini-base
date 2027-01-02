@@ -14,33 +14,31 @@ endif
 
 # Number the objects, never deriving output paths from external source names.
 # Recompile even if only a header, a flag or the order of files changed.
+# Reject quotes before the shell check, and patterns before Make expands them.
 define add_source
+$(if $(or $(findstring ',$(1)),$(shell printf '%s\n' '$(1)' | LC_ALL=C grep -E '[^a-zA-Z0-9._+/-]|(^|/)-')),\
+    $(error Unsupported source path: $(1)))
 $(if $(owner.$(realpath $(1))),$(error $(1) belongs to both $(owner.$(realpath $(1))) and $(2)))
 $(if $(realpath $(1)),,$(error Missing $(2) source: $(1)))
 owner.$(realpath $(1)) := $(2)
 objects += $(3)
 owners += $(3)=$(2)
 $(3): $(1) FORCE | build
+	$(CC) $(FLAGS) -c $$< -o $$@
 endef
 
 objects :=
 owners :=
-ifeq ($(strip $(PROGRAM))|$(selected),demo/main.c|)
+ifeq ($(strip $(value PROGRAM))|$(selected),demo/main.c|)
 objects := build/app.program.o
 owners := build/app.program.o=program
 else
-program_sources := $(PROGRAM)
-$(foreach part,program $(selected),$(foreach src,$($(part)_sources),\
+program_sources := $(value PROGRAM)
+$(foreach part,program $(selected),$(foreach src,$(value $(part)_sources),\
     $(eval $(call add_source,$(src),$(part),build/$(words $(objects)).program.o))))
-ifneq ($(objects),)
-$(objects):
-	$(CC) $(FLAGS) -c $< -o $@
-endif
 endif
 
 build/app.elf: $(BASE) $(objects) src/mini.ld FORCE
 	$(LD) $(LINK_FLAGS) -T src/mini.ld -Map=build/app.map $(BASE) $(objects) -o $@
 build/app.bin: build/app.elf
-	$(COPY) -O binary $< $@.tmp
-	python3 tests/prefix.py $(THEME) $@.tmp
-	mv $@.tmp $@
+	$(COPY) -O binary $< $@.tmp && python3 tests/prefix.py $(THEME) $@.tmp && mv $@.tmp $@
