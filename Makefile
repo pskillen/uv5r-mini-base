@@ -1,15 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Remove the previous result before even tool and module checks can fail.
-# Keep the whole dependency graph in one make when several goals are given.
-goals := $(or $(MAKECMDGOALS),all)
-ifneq ($(if $(app_build),,$(filter all sizes build/app.bin build/app.elf,$(goals))),)
-.PHONY: $(goals) rebuild
-$(goals): rebuild
-rebuild:
-	@rm -f build/app.bin
-	@$(MAKE) --no-print-directory app_build=1 $(goals)
-else
-unexport app_build
+$(if $(filter clean,$(MAKECMDGOALS)),.NOTPARALLEL:)
 PI32V2_LLVM ?= $(HOME)/toolchains/pi32v2-llvm-23.1.6-2/pi32v2-llvm-23.1.6-2-linux-x64/bin
 export CPU_EMU ?= $(HOME)/git/pi32v2-emu
 export MINI_EMU ?= $(HOME)/git/uv5rmini-emu
@@ -24,16 +14,21 @@ FLAGS := --target=pi32v2 -mcpu=r3 -Oz -ffreestanding -fno-pic -fno-jump-tables -
 LINK_FLAGS := -O0 --threads=1 --orphan-handling=error
 PROGRAM ?= demo/main.c
 MODULES ?=
+export THEME ?= plain
+override build_goals := $(filter-out clean modules,$(or $(MAKECMDGOALS),all))
+ifneq ($(build_goals),)
+# Invalidate before any preflight error, except in a dry run.
+ifeq ($(findstring n,$(firstword -$(MAKEFLAGS))),)
+$(shell rm -f build/app.bin)
+endif
 checks := $(filter test% mutants% gallery,$(MAKECMDGOALS))
 ifneq ($(checks),)
-ifneq ($(strip $(PROGRAM))|$(strip $(MODULES)),demo/main.c|)
+ifneq ($(strip $(value PROGRAM))|$(strip $(MODULES)),demo/main.c|)
 $(error Tests require PROGRAM=demo/main.c and empty MODULES)
 endif
 endif
-export THEME ?= plain
 # Fail once, before starting parallel builds or test runners.
 required = $(if $(wildcard $(1)),,$(error Missing $(1). Check $(2)))
-ifneq ($(filter-out clean modules,$(goals)),)
 $(foreach tool,clang ld.lld llvm-objcopy,$(call required,$(PI32V2_LLVM)/$(tool),PI32V2_LLVM))
 ifneq ($(filter sizes,$(MAKECMDGOALS)),)
 $(call required,$(PI32V2_LLVM)/llvm-size,PI32V2_LLVM)
@@ -55,7 +50,7 @@ include mk/modules.mk
 modules:
 	$(foreach m,$(available_modules),$(info $(m) (requires: $(or $($(m)_requires),none)) - $($(m)_help)))
 	@$(if $(available_modules),:,echo 'No optional modules available.')
-ifneq ($(filter-out clean modules,$(goals)),)
+ifneq ($(build_goals),)
 include mk/program.mk
 endif
 .PHONY: clean
@@ -332,7 +327,6 @@ private := br23_crypt.py br23_flash.py br23_loader.py br23_ufw.py guard.py base_
            layout_facts.py layouts.json patches/patchbase.py kplug_update.py build.py version_name.py \
            emu/spi.py br23_synth.py
 $(foreach file,$(private),$(call required,$(OWNER_TOOLS)/$(file),OWNER_TOOLS for private test support))
-endif
 endif
 
 .PHONY: test-public-cable

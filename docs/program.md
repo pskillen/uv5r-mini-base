@@ -2,7 +2,8 @@
 
 Define `void program(void)` in exactly one C file. List the files in link
 order. Relative and absolute paths work, including files outside this tree.
-Keep spaces out of file names. Two folders can each contain a `main.c`.
+Use only ASCII letters, digits and `. _ - + /` in program and library paths,
+with no spaces or names starting with `-`. Two folders can each contain a `main.c`.
 
 ```sh
 make PROGRAM=../my_program.c

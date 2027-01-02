@@ -51,8 +51,18 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
     (work / "mk/modules.mk").symlink_to(ROOT / "tests/modules/modules.mk")
     run()
     assert image.read_bytes() == APP
+    other = "mm9pdy" if env["THEME"] == "plain" else "plain"
+    run("test-prefix", f"THEME={other}", "COPY=false", error="build/app.bin")
+    run()
     run("MODULES=absent", error="Unknown module: absent")
     assert "left (requires: colour) - Initialised pixel" in run("modules")
+
+    (work / "a1.c").write_text("void program(void) {}")
+    for name in ("a[1].c", "./-demo.c", "a(b).c", "a#b.c", "a:b.c"):
+        (work / name).write_text("void program(void) {} int different = 1;")
+        error = f"Unsupported source path: {name}"
+        run(f"PROGRAM={name}", error=error)
+        run("MODULES=left", f"left_sources={name}", error=error)
 
     external = work.parent / "main.c"
     header = work.parent / "value.h"
@@ -91,6 +101,8 @@ with tempfile.TemporaryDirectory(dir=ROOT / "build") as directory:
     (work / "bad.bin").write_bytes(app[:0x2fff] + bytes([app[0x2fff] ^ 1]) + app[0x3000:])
     (work / "copy.py").write_text('import shutil, sys\nshutil.copyfile("bad.bin", sys.argv[-1])\n')
     run(pair, both, "COPY=python3 copy.py", error="recovery prefix changed")
+    assert "recovery prefix changed" in run("-i", pair, both, "COPY=python3 copy.py")
+    assert not image.exists()
     run("PROGRAM=tests/full.c", error="reserved test section: .fill")
     for section in (".launch", ".program_text", ".program_names"):
         external.write_text(f'__attribute__((section("{section}"))) void program(void) {{}}\n')
