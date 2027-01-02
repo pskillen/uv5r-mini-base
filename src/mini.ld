@@ -19,8 +19,8 @@ SECTIONS {
     *flash.o(.text .text.* .rodata .rodata.*)
   }
   /* Refuse these inputs even when the parent link allows orphan sections. */
-  .reserved 0 (NOLOAD) : { KEEP(*program.o(.entry .handoff)) }
-  ASSERT(SIZEOF(.reserved) == 0, "reserved recovery section in program: .entry or .handoff")
+  .reserved 0 (NOLOAD) : { KEEP(*program.o(.entry .handoff .launch .program_text .program_names)) }
+  ASSERT(SIZEOF(.reserved) == 0, "reserved recovery section in program")
   _ram_image = LOADADDR(.ramcode);
   _ram_end = 0x100 + SIZEOF(.ramcode);
   ASSERT(_ram_end <= 0x1000, "RAM driver too large")
@@ -48,6 +48,7 @@ SECTIONS {
   _image = LOADADDR(.data);
   /* Test-only last byte. Keep the ordinary application limit unchanged. */
   .fill (slot_end - 1) : AT((slot_end - 1)) { *(.fill) }
+  ASSERT(DEFINED(full_slot_test) || SIZEOF(.fill) == 0, "reserved test section: .fill")
   ASSERT(SIZEOF(.fill) <= 1, "slot end marker overflow")
   .bss _data_end (NOLOAD) : {
     _bss = .;
