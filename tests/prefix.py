@@ -5,11 +5,15 @@ from pathlib import Path
 import sys
 
 theme = sys.argv[1]
-pins = Path("tests/prefix.sha256")
+image = Path(sys.argv[2] if len(sys.argv) > 2 else "build/app.bin")
+pins = Path(__file__).with_name("prefix.sha256")
 expected = {name: value for value, name in map(str.split, pins.read_text().splitlines())}
-actual = sha256(Path("build/app.bin").read_bytes()[:0x3000]).hexdigest()
+prefix = image.read_bytes()[:0x3000]
+if len(prefix) != 0x3000:
+    sys.exit(f"{image} is shorter than the 12 KiB recovery prefix")
+actual = sha256(prefix).hexdigest()
 if actual != expected[theme]:
-    sys.exit(f"{theme} recovery prefix changed (first 12 KiB of build/app.bin)\n"
+    sys.exit(f"{theme} recovery prefix changed (first 12 KiB of {image})\n"
              f"expected {expected[theme]}\n"
              f"actual   {actual}\n"
              f"Check the pinned toolchain and review the recovery changes. "

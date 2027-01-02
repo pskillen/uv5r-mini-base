@@ -28,7 +28,7 @@ Only that recovery prefix has completed an update on hardware. Read the
 | Task | Available with public dependencies? | Requirements |
 |---|---|---|
 | Build either theme, inspect sizes, run `make test-link` | Yes | Linux, GNU Make, Python 3 with Pillow and [PI32v2 LLVM 23.1.6-2](https://github.com/tidelands/pi32v2-llvm/releases/tag/pi32v2-23.1.6-2). The linker tests reject initialised recovery data, constructors and unlisted or reserved program sections. They also check that linking from a parent project preserves the prefix. |
-| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Includes emulator, cable, artwork, linker and recovery prefix checks. |
+| Run `make -j4 test-public` | Yes | Use Python 3.11 or later, a host C compiler (`cc`) and both emulators below. Checks the demo, multi-file programs, cable tool, optional libraries, sizes, recovery prefix and parent link. |
 | Run `make -j4 test`, the full `make -j4 mutants` or `make gallery` | No | The full suite adds the private host, settings recovery and installer tests. The gallery uses captures from these tests. |
 | [Make, check or send an update](docs/install.md) | Needs external inputs | Exact NRF V0.27 stock and the SDK bundle. Sending needs pyserial and a cable. |
 
@@ -46,6 +46,12 @@ and shows the current key and frame count. Outputs are `build/app.elf`,
 share `build/`, so use separate checkouts to test both at once.
 `make clean` removes only `build/`. The alternate design shows the owner's callsign.
 Please use `plain` or your own design for your builds.
+
+To [build your own program](docs/program.md), give Make one or more C files.
+Define `void program(void)` once. For example, run
+`make sizes PROGRAM="main.c view.c"`. Add `MODULES="x y"` to link libraries
+listed by `make modules`. The public list is empty for now. Each build checks
+the first 12 KiB before it publishes `build/app.bin`.
 
 The tests use two GPL-3.0 emulators by path. Neither is bundled.
 
@@ -74,7 +80,7 @@ images and run the sender. Private tests add the owner's host, settings
 recovery and interrupted writes.
 GitHub runs neither the private suite nor the mutation groups.
 
-The public groups are `test-link`, `test-prefix`, `test-public-display` (also
+The public groups are `test-modules`, `test-link`, `test-prefix`, `test-public-display` (also
 `test-display`), `test-public-board`, `test-quiet`, `test-public-guards`, `test-public-receiver`, `test-public-cable`,
 `test-public-art`, `test-public-clock`, `test-clock-trial`, `test-gap`,
 `test-gap-degraded` and `test-trust-report`. Public mutation groups are

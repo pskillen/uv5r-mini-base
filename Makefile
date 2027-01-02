@@ -1,4 +1,15 @@
 # SPDX-License-Identifier: MIT
+# Remove the previous result before even tool and module checks can fail.
+# Keep the whole dependency graph in one make when several goals are given.
+goals := $(or $(MAKECMDGOALS),all)
+ifneq ($(if $(app_build),,$(filter all sizes build/app.bin build/app.elf,$(goals))),)
+.PHONY: $(goals) rebuild
+$(goals): rebuild
+rebuild:
+	@rm -f build/app.bin
+	@$(MAKE) --no-print-directory app_build=1 $(goals)
+else
+unexport app_build
 PI32V2_LLVM ?= $(HOME)/toolchains/pi32v2-llvm-23.1.6-2/pi32v2-llvm-23.1.6-2-linux-x64/bin
 export CPU_EMU ?= $(HOME)/git/pi32v2-emu
 export MINI_EMU ?= $(HOME)/git/uv5rmini-emu
@@ -12,10 +23,17 @@ COPY := $(PI32V2_LLVM)/llvm-objcopy
 FLAGS := --target=pi32v2 -mcpu=r3 -Oz -ffreestanding -fno-pic -fno-jump-tables -Wall -Wextra -Werror -Iinclude -Isrc
 LINK_FLAGS := -O0 --threads=1 --orphan-handling=error
 PROGRAM ?= demo/main.c
+MODULES ?=
+checks := $(filter test% mutants% gallery,$(MAKECMDGOALS))
+ifneq ($(checks),)
+ifneq ($(strip $(PROGRAM))|$(strip $(MODULES)),demo/main.c|)
+$(error Tests require PROGRAM=demo/main.c and empty MODULES)
+endif
+endif
 export THEME ?= plain
 # Fail once, before starting parallel builds or test runners.
 required = $(if $(wildcard $(1)),,$(error Missing $(1). Check $(2)))
-ifneq ($(MAKECMDGOALS),clean)
+ifneq ($(filter-out clean modules,$(goals)),)
 $(foreach tool,clang ld.lld llvm-objcopy,$(call required,$(PI32V2_LLVM)/$(tool),PI32V2_LLVM))
 ifneq ($(filter sizes,$(MAKECMDGOALS)),)
 $(call required,$(PI32V2_LLVM)/llvm-size,PI32V2_LLVM)
@@ -32,6 +50,14 @@ CORE := build/entry.o build/board.o build/lcd.o build/update.o build/flash.o bui
 BASE := $(CORE) build/art-$(THEME).o
 .PHONY: test-9600 all test test-display test-update test-images sizes FORCE
 all: build/app.bin
+include mk/modules.mk
+.PHONY: modules
+modules:
+	$(foreach m,$(available_modules),$(info $(m) (requires: $(or $($(m)_requires),none)) - $($(m)_help)))
+	@$(if $(available_modules),:,echo 'No optional modules available.')
+ifneq ($(filter-out clean modules,$(goals)),)
+include mk/program.mk
+endif
 .PHONY: clean
 clean:
 	rm -rf build
@@ -45,18 +71,20 @@ build/entry.o: src/entry.S | build
 	$(CC) $(FLAGS) -c $< -o $@
 build/%.o: src/%.c src/internal.h include/mini.h | build
 	$(CC) $(FLAGS) -c $< -o $@
-build/app.program.o: $(PROGRAM) include/mini.h demo/font.h FORCE | build
+build/app.program.o: demo/main.c include/mini.h demo/font.h FORCE | build
 	$(CC) $(FLAGS) -c $< -o $@
 build/%.program.o: tests/%.c include/mini.h | build
 	$(CC) $(FLAGS) -c $< -o $@
+build/full.elf: LINK_FLAGS += --defsym=full_slot_test=1
 build/%.elf: $(BASE) build/%.program.o src/mini.ld FORCE
 	$(LD) $(LINK_FLAGS) -T src/mini.ld -Map=$(@:.elf=.map) $(filter %.o,$^) -o $@
 build/%.bin: build/%.elf
 	$(COPY) -O binary $< $@
 .PRECIOUS: build/%.elf
 sizes: build/app.bin
-	$(PI32V2_LLVM)/llvm-size -A build/app.elf
-	wc -c build/app.bin
+	$(PI32V2_LLVM)/llvm-size -A build/app.elf && \
+	    wc -c build/app.bin && \
+	    python3 tools/size_report.py $(owners) || { rm -f build/app.bin; exit 1; }
 test: test-images test-display test-update test-9600 test-hardware test-vm test-art test-plain
 test-images: build/app.bin build/synthetic.bin build/test-trial.bin build/trial-synthetic.bin
 	python3 tests/images.py
@@ -259,11 +287,14 @@ test-trust-report:
 
 # Reuse the ordinary probes that need neither the private host nor stock fixtures.
 .PHONY: test-public test-public-display test-public-board test-public-clock test-public-art
-# Run the digest check last so a broken guard reports the behavioural failure.
+# Recheck the published demo at the end of the public suite.
 .PHONY: test-prefix test-public-guards test-public-receiver
 test: test-prefix test-public-receiver
+.PHONY: test-modules
+test-modules: build/app.bin
+	python3 tests/modules.py
 test-public: override export OWNER_TOOLS :=
-test-public: test-public-guards test-public-receiver test-link test-public-display \
+test-public: test-modules test-public-guards test-public-receiver test-link test-public-display \
              test-public-board test-public-clock test-public-art \
              test-clock-trial test-gap test-gap-degraded test-trust-report
 test-prefix test-public: build/app.bin
@@ -285,7 +316,6 @@ test-public-art: build/app.bin build/screen-mm9pdy.bin build/screen-plain.bin
 	python3 tests/artwork.py Branded.test_art_budget Branded.test_stall_at_last_pixel Plain.test_art_budget Plain.test_anonymous_default
 
 # Check paths once, including when running an individual group.
-checks := $(filter test% mutants% gallery,$(MAKECMDGOALS))
 ifneq ($(filter-out test-link test-prefix,$(checks)),)
 $(call required,$(CPU_EMU)/pi32v2_emu/__init__.py,CPU_EMU)
 $(call required,$(MINI_EMU)/uv5rmini_emu/__init__.py,MINI_EMU)
@@ -293,7 +323,7 @@ ifeq ($(shell command -v cc),)
 $(error Missing host C compiler (cc) for the emulators)
 endif
 endif
-public := test-link test-prefix test-display test-quiet test-public% test-clock-trial test-gap test-gap-degraded test-trust-report \
+public := test-modules test-link test-prefix test-display test-quiet test-public% test-clock-trial test-gap test-gap-degraded test-trust-report \
           mutants-erase mutants-receiver mutants-trial \
           mutants-trust mutants-gap mutants-gap-degraded mutants-trust-report \
           mutants-clock-trial mutants-stopwatch mutants-screen mutants-report
@@ -302,6 +332,7 @@ private := br23_crypt.py br23_flash.py br23_loader.py br23_ufw.py guard.py base_
            layout_facts.py layouts.json patches/patchbase.py kplug_update.py build.py version_name.py \
            emu/spi.py br23_synth.py
 $(foreach file,$(private),$(call required,$(OWNER_TOOLS)/$(file),OWNER_TOOLS for private test support))
+endif
 endif
 
 .PHONY: test-public-cable

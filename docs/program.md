@@ -1,14 +1,50 @@
 # Writing one program
 
-Implement `void program(void)` in one C translation unit. Build with
-`make PROGRAM=path/to/my_program.c`. Use the default demo for `make test-public` and for
-`make test`, which needs the [private scripts](update.md#private-inputs). There is no OS,
-allocator, C library or background polling. The small memory helpers cover compiler-generated copies
-and clears. Calls to `memcmp` and `memmove` fail to link. So does 64-bit
-division that needs a runtime helper. Use ordinary functions and data.
+Define `void program(void)` in exactly one C file. List the files in link
+order. Relative and absolute paths work, including files outside this tree.
+Keep spaces out of file names. Two folders can each contain a `main.c`.
+
+```sh
+make PROGRAM=../my_program.c
+make sizes PROGRAM="main.c view/main.c"
+make modules
+```
+
+`make modules` lists optional libraries and their dependencies. The public
+list is empty. To add a library named `meter`, put its files in your tree
+and add these lines to [mk/modules.mk](../mk/modules.mk).
+
+```make
+available_modules += meter
+meter_sources := lib/meter.c
+meter_help := Draw the signal meter
+```
+
+Build with `make sizes PROGRAM="main.c view/main.c" MODULES=meter`.
+Separate multiple names with spaces. If `meter` needs another library,
+set `meter_requires` to its name. Make links each selected library once,
+in catalogue order. Omit a library to drop its code and data. No clean
+is needed. Pass the same options each time you run Make.
+
+`make sizes` shows flash and static RAM in bytes. Initialised data counts
+in both. The totals include the base's program helpers and alignment
+padding. Free RAM excludes the stack. Every build checks the theme's
+[recovery prefix](update.md#recovery-prefix) before publishing `build/app.bin`.
+A failed program build removes the old binary.
+
+Run `make test-public` and `make test` with the default demo and no modules.
+The latter needs the [private scripts](update.md#private-inputs).
+
+## Writing the code
+
+There is no OS, allocator, C library or background polling. The small memory
+helpers cover compiler-generated copies and clears. Calls to `memcmp` and
+`memmove` fail to link. So does 64-bit division that needs a runtime helper.
+Use ordinary functions and data.
 Do not use constructors or custom sections. The linker rejects constructor
-tables and sections the script does not list. The base reserves `.entry` and
-`.handoff` for recovery. If linking from a parent project, name each program
+tables and sections the script does not list. The base reserves `.entry`, `.handoff`,
+`.launch`, `.program_text` and `.program_names`. Only the full-slot test uses
+`.fill`. If linking from a parent project, name each program and library
 object `*.program.o` so the linker can keep it out of the recovery prefix.
 Check `build/app.map` for placement.
 
